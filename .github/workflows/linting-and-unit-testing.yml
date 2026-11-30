@@ -35,6 +35,7 @@ jobs:
         uses: chainguard-actions/actions-setup-node@0fc7fd914070e07cca22606e4cab3cfeaf43711d # v7.1.0
         with:
           node-version: "24.x"
+          cache: npm
 
       - name: Set up Rust
         uses: chainguard-actions/dtolnay-rust-toolchain@7b7b95556805186e9eb5b44efdafea3a47dbaa56 # v1
@@ -42,17 +43,22 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, llvm-tools-preview
 
-      - name: Install Trunk
-        run: |
-          curl -sSL https://github.com/trunk-rs/trunk/releases/download/v0.22.1/trunk-x86_64-unknown-linux-gnu.tar.gz | sudo tar -xzf- -C /usr/local/bin
-
-      - name: Install cargo-llvm-cov
-        uses: chainguard-actions/taiki-e-install-action@4ad084f9b26e8738df9593d5b3c742885c5bb985 # v2.90.5
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@4b6fa09d0d1ef9740a0c332e31b9ae336f97efa0 # v1.28.0
         with:
-          tool: cargo-llvm-cov
+          version: "1.28.0"
+
+      - name: Install Trunk and cargo-llvm-cov
+        run: cargo binstall --no-confirm --locked trunk@0.22.1 cargo-llvm-cov@0.9.1
 
       - name: Install Node.js dependencies
         run: npm ci --ignore-scripts --registry=https://registry.npmjs.com
+
+      - name: Cache Playwright browsers
+        uses: chainguard-actions/actions-cache@46c2783c2418d3de33490be27a0d86c6268bc4fd # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install Playwright browsers
         run: npx --registry=https://registry.npmjs.com playwright install --with-deps chromium
