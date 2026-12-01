@@ -98,16 +98,42 @@ pub struct Choice {
 #[serde(rename_all = "camelCase")]
 pub struct ObstacleData {
     /// Distance along the track in pixels.
+    #[serde(rename = "position", alias = "distance")]
     pub distance: f64,
     /// Obstacle type ("hurdle", "meeting", "cactus").
+    #[serde(rename = "name", alias = "kind")]
     pub kind: String,
     /// Width of the obstacle bounding box in pixels.
+    #[serde(default = "default_obstacle_width")]
     pub width: f64,
     /// Height of the obstacle bounding box in pixels.
+    #[serde(default = "default_obstacle_height")]
     pub height: f64,
+    /// Multiplier applied to both artwork and collision dimensions; defaults to 1x.
+    #[serde(default = "default_obstacle_scale")]
+    pub scale: f64,
     /// Optional custom image asset path for this obstacle.
     #[serde(default)]
     pub image: Option<String>,
+}
+
+fn default_obstacle_width() -> f64 {
+    40.0
+}
+
+fn default_obstacle_height() -> f64 {
+    45.0
+}
+
+fn default_obstacle_scale() -> f64 {
+    1.0
+}
+
+impl ObstacleData {
+    /// Scaled dimensions shared by drawing and collision detection.
+    pub fn dimensions(&self) -> (f64, f64) {
+        (self.width * self.scale, self.height * self.scale)
+    }
 }
 
 /// Collectible pickup item placed along the track.
@@ -179,11 +205,27 @@ impl Level {
         }
 
         for obs in &self.obstacles {
-            if obs.distance < 0.0 || obs.distance > self.track_length {
+            if !obs.distance.is_finite() || obs.distance < 0.0 || obs.distance > self.track_length {
                 return Err(format!(
                     "Obstacle at {} is out of track bounds",
                     obs.distance
                 ));
+            }
+            let (width, height) = obs.dimensions();
+            if !obs.scale.is_finite()
+                || obs.scale <= 0.0
+                || !width.is_finite()
+                || !height.is_finite()
+                || width <= 0.0
+                || height <= 0.0
+            {
+                return Err(format!(
+                    "Obstacle at {} must have positive finite dimensions and scale",
+                    obs.distance
+                ));
+            }
+            if !matches!(obs.kind.as_str(), "hurdle" | "meeting" | "cactus") {
+                return Err(format!("Unknown obstacle name: {}", obs.kind));
             }
         }
 

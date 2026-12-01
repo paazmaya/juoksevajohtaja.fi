@@ -79,6 +79,35 @@ on its own, add a rewrite rule `/*` → `/404.html`. The game moved from `/game/
 
 2D tile platform game, where two characters run towards challenges, as we all do in life, specially if you are a leader.
 
+### Episode plans and artwork
+
+Game plans live in `game/assets/levels/`; copy `episode_template.json` for a new plan.
+The browser currently runs `episode_1_undisclosed.json`. These plans are separate from the
+podcast metadata in `episodes.yaml`.
+
+The host uses the `characters/adventurer` artwork and every guest currently uses
+`characters/player`. Idle, walking, jumping and victory poses are selected during play,
+with the images' aspect ratios preserved.
+The three `background` layers scroll at different speeds with track progress. Alternating
+reflected tiles join the supplied artwork seamlessly, including when moving backwards.
+
+Place obstacles explicitly in the plan's `obstacles` array:
+
+```json
+[
+  { "position": 650, "name": "hurdle" },
+  { "position": 1400, "name": "cactus", "scale": 1.5 },
+  { "position": 2200, "name": "meeting", "width": 40, "height": 42 }
+]
+```
+
+`position` is the horizontal distance from the start in track pixels; `name` selects
+`assets/obstacles/obstacle_<name>.png` (`hurdle`, `cactus` or `meeting`). `scale` defaults
+to `1` and multiplies both the drawing and collision box. Optional `width` and `height`
+set the base size (defaults: 40 by 45 pixels). Positions must be within the track and
+dimensions and scale must be finite and positive. Legacy `distance` and `kind` keys
+are still accepted.
+
 Technologies used while creating the game:
 
 - Rust, https://www.rust-lang.org/, programming language

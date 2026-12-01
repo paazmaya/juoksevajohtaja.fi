@@ -131,6 +131,89 @@ test.describe("Juokseva Johtaja 2D Running Game UI", () => {
     }
   });
 
+  test("draws the asset characters, planned obstacles and seamless parallax layers", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const clearRect = CanvasRenderingContext2D.prototype.clearRect;
+      const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+      CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+        if (this.canvas.id === "game-canvas") window.gameDraws = [];
+        return clearRect.apply(this, args);
+      };
+      CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+        if (this.canvas.id === "game-canvas") {
+          const transform = this.getTransform();
+          window.gameDraws.push({
+            src: new URL(image.src).pathname,
+            x: transform.a < 0 ? transform.e - args[2] : args[0],
+            width: args[2],
+            height: args[3],
+          });
+        }
+        return drawImage.call(this, image, ...args);
+      };
+    });
+    await page.reload();
+    await expect(page.locator("#game-loader")).toHaveCount(0);
+    await page.locator("#game-canvas").click();
+
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          [
+            "/player/idle.png",
+            "/adventurer/idle.png",
+            "/obstacle_hurdle.png",
+            "/layer1_sky.png",
+            "/layer2_midground.png",
+            "/layer3_foreground.png",
+          ].every((name) => window.gameDraws?.some((draw) => draw.src.endsWith(name))),
+        ),
+      )
+      .toBe(true);
+    const initial = await page.evaluate(() => window.gameDraws);
+    const guest = initial.find((draw) => draw.src.endsWith("/player/idle.png"));
+    const host = initial.find((draw) => draw.src.endsWith("/adventurer/idle.png"));
+    expect(guest).toBeTruthy();
+    expect(host).toBeTruthy();
+    expect(host.x).toBeGreaterThan(guest.x);
+    expect(guest.width).toBe(guest.height);
+    expect(host.width).toBe(host.height);
+    expect(initial.find((draw) => draw.src.endsWith("/obstacle_hurdle.png"))).toMatchObject({
+      x: 770,
+      width: 35,
+      height: 42,
+    });
+
+    await page.keyboard.down("ArrowRight");
+    await expect
+      .poll(async () => Number(await page.locator("#distance-value").textContent()))
+      .toBeGreaterThan(100);
+    await page.keyboard.up("ArrowRight");
+    const moved = await page.evaluate(() => window.gameDraws);
+    const offsets = ["layer1_sky.png", "layer2_midground.png", "layer3_foreground.png"].map(
+      (name) => {
+        const tiles = moved.filter((draw) => draw.src.endsWith(name));
+        expect(tiles.length).toBe(2);
+        expect(tiles[0].x + tiles[0].width).toBeCloseTo(tiles[1].x);
+        return -tiles[0].x;
+      },
+    );
+    expect(offsets[0]).toBeGreaterThan(0);
+    expect(offsets[1]).toBeCloseTo(offsets[0] * 3);
+    expect(offsets[2]).toBeCloseTo(offsets[0] * 9);
+
+    await page.keyboard.press("Space");
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => window.gameDraws.filter((draw) => draw.src.endsWith("/player/jump.png")).length,
+        ),
+      )
+      .toBe(1);
+  });
+
   test("on-screen touch buttons for arrows and jump are functional", async ({ page }) => {
     const stateLabel = page.locator("#game-state-label");
     const distanceValue = page.locator("#distance-value");

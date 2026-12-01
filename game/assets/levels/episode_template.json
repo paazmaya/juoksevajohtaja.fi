@@ -13,13 +13,13 @@
     "name": "Vieraan Nimi",
     "title": "Rooli / Yritys",
     "speed": 100.0,
-    "sprite": "Adventurer"
+    "sprite": "Player"
   },
   "host": {
     "name": "Jukka Paasonen",
     "title": "Juokseva Johtaja",
     "speed": 98.0,
-    "sprite": "Player"
+    "sprite": "Adventurer"
   },
   "checkpoints": [
     {
@@ -43,8 +43,8 @@
     }
   ],
   "obstacles": [
-    { "distance": 300, "kind": "hurdle", "width": 40, "height": 45 },
-    { "distance": 800, "kind": "meeting", "width": 45, "height": 45 }
+    { "position": 300, "name": "hurdle" },
+    { "position": 800, "name": "meeting", "scale": 1.25 }
   ],
   "pickups": [
     { "distance": 200, "kind": "coffee", "value": 30 },

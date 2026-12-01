@@ -606,9 +606,11 @@ impl Game {
         if self.player.invulnerability_timer <= 0.0 {
             for obs in &self.active_obstacles {
                 let obs_screen_x = (obs.distance - self.distance) + self.player.x;
-                if obs_screen_x > DESPAWN_OFFSCREEN_LEFT && obs_screen_x < DESPAWN_OFFSCREEN_RIGHT {
-                    let obs_box =
-                        Aabb::new(obs_screen_x, GROUND_Y - obs.height, obs.width, obs.height);
+                let (width, height) = obs.dimensions();
+                if obs_screen_x + width > DESPAWN_OFFSCREEN_LEFT
+                    && obs_screen_x < DESPAWN_OFFSCREEN_RIGHT
+                {
+                    let obs_box = Aabb::new(obs_screen_x, GROUND_Y - height, width, height);
                     if player_box.intersects(&obs_box) {
                         self.player.stamina =
                             (self.player.stamina - OBSTACLE_HIT_STAMINA_PENALTY).max(0.0);

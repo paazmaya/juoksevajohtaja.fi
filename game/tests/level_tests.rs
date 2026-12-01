@@ -1,4 +1,47 @@
-use juokseva_johtaja_game::level::{Choice, Level, QuestionCheckpoint};
+use juokseva_johtaja_game::level::{Choice, Level, ObstacleData, QuestionCheckpoint};
+
+#[test]
+fn obstacle_plans_accept_positions_names_and_optional_scale() {
+    let obstacle: ObstacleData =
+        serde_json::from_str(r#"{"position":650,"name":"hurdle"}"#).unwrap();
+    assert_eq!(obstacle.distance, 650.0);
+    assert_eq!(obstacle.kind, "hurdle");
+    assert_eq!(obstacle.dimensions(), (40.0, 45.0));
+
+    let scaled: ObstacleData =
+        serde_json::from_str(r#"{"position":650,"name":"hurdle","scale":1.5}"#).unwrap();
+    assert_eq!(scaled.dimensions(), (60.0, 67.5));
+
+    let legacy: ObstacleData =
+        serde_json::from_str(r#"{"distance":650,"kind":"hurdle","width":35,"height":42}"#).unwrap();
+    assert_eq!(legacy.dimensions(), (35.0, 42.0));
+}
+
+#[test]
+fn obstacle_validation_rejects_invalid_geometry_and_names() {
+    let level = Level::default_episode_1();
+    for value in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        for field in ["scale", "width", "height"] {
+            let mut invalid = level.clone();
+            let obstacle = &mut invalid.obstacles[0];
+            match field {
+                "scale" => obstacle.scale = value,
+                "width" => obstacle.width = value,
+                _ => obstacle.height = value,
+            }
+            assert!(invalid.validate().unwrap_err().contains("positive finite"));
+        }
+    }
+    let mut invalid = level.clone();
+    invalid.obstacles[0].distance = f64::NAN;
+    assert!(invalid
+        .validate()
+        .unwrap_err()
+        .contains("out of track bounds"));
+    invalid = level;
+    invalid.obstacles[0].kind = "typo".into();
+    assert!(invalid.validate().unwrap_err().contains("Unknown obstacle"));
+}
 
 #[test]
 fn test_default_episode_1_loads_and_validates() {

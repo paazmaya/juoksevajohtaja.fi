@@ -48,6 +48,15 @@ pub trait Canvas {
         w: f64,
         h: f64,
     ) -> Result<(), CanvasError>;
+    /// Draws an image reflected horizontally within the destination rectangle.
+    fn draw_mirrored_image(
+        &self,
+        image: &Self::Image,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    ) -> Result<(), CanvasError>;
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -141,6 +150,26 @@ mod web {
         ) -> Result<(), CanvasError> {
             Ctx::draw_image_with_html_image_element_and_dw_and_dh(self, image, x, y, w, h)
                 .map_err(|_| CanvasError)
+        }
+        fn draw_mirrored_image(
+            &self,
+            image: &HtmlImageElement,
+            x: f64,
+            y: f64,
+            w: f64,
+            h: f64,
+        ) -> Result<(), CanvasError> {
+            self.save();
+            let result = self
+                .translate(x + w, y)
+                .and_then(|_| self.scale(-1.0, 1.0))
+                .and_then(|_| {
+                    Ctx::draw_image_with_html_image_element_and_dw_and_dh(
+                        self, image, 0.0, 0.0, w, h,
+                    )
+                });
+            self.restore();
+            result.map_err(|_| CanvasError)
         }
     }
 }

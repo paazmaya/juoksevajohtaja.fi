@@ -58,6 +58,9 @@ pub fn start_game() -> Result<(), JsValue> {
     let height = canvas.height() as f64;
 
     let default_level = Level::default_episode_1();
+    default_level
+        .validate()
+        .map_err(|error| JsValue::from_str(&error))?;
     let renderer = Renderer::new(width, height, Some(&default_level));
     let game = Rc::new(RefCell::new(Game::new(default_level)));
     let sound = Rc::new(RefCell::new(SoundManager::new()));

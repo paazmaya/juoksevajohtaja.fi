@@ -3,6 +3,7 @@
 use juokseva_johtaja_game::audio::SoundManager;
 use juokseva_johtaja_game::game::{AudioCue, Game, GameState, QuizFeedback};
 use juokseva_johtaja_game::level::{Choice, Level, ObstacleData, QuestionCheckpoint};
+use juokseva_johtaja_game::physics::{GROUND_Y, RUNNER_HEIGHT};
 
 /// Episode 1 without checkpoints, obstacles, pickups or host events, for isolated physics tests.
 fn empty_level() -> Level {
@@ -18,6 +19,32 @@ fn running(level: Level) -> Game {
     let mut game = Game::new(level);
     game.start();
     game
+}
+
+#[test]
+fn scaled_obstacles_use_scaled_width_and_height_for_collisions() {
+    for (distance, player_y) in [
+        (60.0, GROUND_Y - RUNNER_HEIGHT),
+        (0.0, GROUND_Y - RUNNER_HEIGHT - 50.0),
+    ] {
+        let mut level = empty_level();
+        level.obstacles.push(ObstacleData {
+            distance: 0.0,
+            kind: "hurdle".into(),
+            width: 40.0,
+            height: 45.0,
+            scale: 1.0,
+            image: None,
+        });
+        for scale in [1.0, 2.0] {
+            level.obstacles[0].scale = scale;
+            let mut game = running(level.clone());
+            game.distance = distance;
+            game.player.y = player_y;
+            game.update(0.0);
+            assert_eq!(game.last_audio_cue == AudioCue::ObstacleHit, scale == 2.0);
+        }
+    }
 }
 
 #[test]
@@ -221,6 +248,7 @@ fn validation_rejects_broken_levels() {
         kind: "hurdle".into(),
         width: 10.0,
         height: 10.0,
+        scale: 1.0,
         image: None,
     });
     assert!(level

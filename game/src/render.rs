@@ -179,10 +179,18 @@ fn draw_tiled_layer<C: Canvas>(
     let scale = screen_h / img_h;
     let draw_w = img_w * scale;
     let draw_h = screen_h;
-    let shift = (offset_x % draw_w + draw_w) % draw_w;
-    let mut x = -shift;
+    // Alternate reflected tiles so even artwork with mismatched edges joins seamlessly.
+    let shift = offset_x.rem_euclid(draw_w * 2.0);
+    let mut mirrored = shift >= draw_w;
+    let mut x = -(shift % draw_w);
     while x < screen_w {
-        let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(img, x, 0.0, draw_w, draw_h);
+        if mirrored {
+            let _ = ctx.draw_mirrored_image(img, x, 0.0, draw_w, draw_h);
+        } else {
+            let _ =
+                ctx.draw_image_with_html_image_element_and_dw_and_dh(img, x, 0.0, draw_w, draw_h);
+        }
+        mirrored = !mirrored;
         x += draw_w;
     }
 }
@@ -208,16 +216,16 @@ impl ImageAssets<HtmlImageElement> {
             obstacle_hurdle: load_image("assets/obstacles/obstacle_hurdle.png"),
             obstacle_meeting: load_image("assets/obstacles/obstacle_meeting.png"),
             obstacle_cactus: load_image("assets/obstacles/obstacle_cactus.png"),
-            player_idle: load_image("assets/characters/adventurer/idle.png"),
-            player_walk1: load_image("assets/characters/adventurer/walk1.png"),
-            player_walk2: load_image("assets/characters/adventurer/walk2.png"),
-            player_jump: load_image("assets/characters/adventurer/jump.png"),
-            player_victory: load_image("assets/characters/adventurer/victory.png"),
-            host_idle: load_image("assets/characters/player/idle.png"),
-            host_walk1: load_image("assets/characters/player/walk1.png"),
-            host_walk2: load_image("assets/characters/player/walk2.png"),
-            host_jump: load_image("assets/characters/player/jump.png"),
-            host_victory: load_image("assets/characters/player/victory.png"),
+            player_idle: load_image("assets/characters/player/idle.png"),
+            player_walk1: load_image("assets/characters/player/walk1.png"),
+            player_walk2: load_image("assets/characters/player/walk2.png"),
+            player_jump: load_image("assets/characters/player/jump.png"),
+            player_victory: load_image("assets/characters/player/victory.png"),
+            host_idle: load_image("assets/characters/adventurer/idle.png"),
+            host_walk1: load_image("assets/characters/adventurer/walk1.png"),
+            host_walk2: load_image("assets/characters/adventurer/walk2.png"),
+            host_jump: load_image("assets/characters/adventurer/jump.png"),
+            host_victory: load_image("assets/characters/adventurer/victory.png"),
         }
     }
 }
@@ -614,8 +622,19 @@ impl<I> Renderer<I> {
     fn draw_obstacles<C: Canvas<Image = I>>(&self, ctx: &C, game: &Game) {
         for obs in &game.active_obstacles {
             let screen_x = obs.distance - game.distance + game.player.x;
-            if screen_x > -OBSTACLE_CULL_PADDING && screen_x < self.width + OBSTACLE_CULL_PADDING {
-                let y = GROUND_Y - obs.height;
+            let (width, height) = obs.dimensions();
+            if screen_x + width > -OBSTACLE_CULL_PADDING
+                && screen_x < self.width + OBSTACLE_CULL_PADDING
+            {
+                let y = GROUND_Y - height;
+                let rect = |x: f64, dy: f64, w: f64, h: f64| {
+                    ctx.fill_rect(
+                        screen_x + x * obs.scale,
+                        y + dy * obs.scale,
+                        w * obs.scale,
+                        h * obs.scale,
+                    );
+                };
 
                 let img_opt = match obs.kind.as_str() {
                     "hurdle" => is_image_ready(ctx, &self.assets.obstacle_hurdle),
@@ -626,22 +645,22 @@ impl<I> Renderer<I> {
 
                 if let Some(img) = img_opt {
                     let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
-                        img, screen_x, y, obs.width, obs.height,
+                        img, screen_x, y, width, height,
                     );
                 } else if obs.kind == "hurdle" {
                     // Red and white runner hurdle
                     ctx.set_fill_style_str("#c0392b");
-                    ctx.fill_rect(screen_x, y, obs.width, 10.0);
+                    rect(0.0, 0.0, obs.width, 10.0);
                     ctx.set_fill_style_str("#ecf0f1");
-                    ctx.fill_rect(screen_x + 10.0, y, 10.0, 10.0);
-                    ctx.fill_rect(screen_x + 30.0, y, 10.0, 10.0);
+                    rect(10.0, 0.0, 10.0, 10.0);
+                    rect(30.0, 0.0, 10.0, 10.0);
                     ctx.set_fill_style_str("#7f8c8d");
-                    ctx.fill_rect(screen_x + 4.0, y + 10.0, 5.0, obs.height - 10.0);
-                    ctx.fill_rect(screen_x + obs.width - 9.0, y + 10.0, 5.0, obs.height - 10.0);
+                    rect(4.0, 10.0, 5.0, obs.height - 10.0);
+                    rect(obs.width - 9.0, 10.0, 5.0, obs.height - 10.0);
                 } else if obs.kind == "meeting" {
                     // Urgent meeting box
                     ctx.set_fill_style_str("#d63031");
-                    ctx.fill_rect(screen_x, y, obs.width, obs.height);
+                    ctx.fill_rect(screen_x, y, width, height);
                     ctx.set_fill_style_str("#ffffff");
                     ctx.set_font("bold 10px sans-serif");
                     let _ = ctx.fill_text("MEETING", screen_x + 2.0, y + 18.0);
@@ -649,10 +668,10 @@ impl<I> Renderer<I> {
                 } else {
                     // Cactus / Bug box
                     ctx.set_fill_style_str("#27ae60");
-                    ctx.fill_rect(screen_x + 12.0, y, 16.0, obs.height);
-                    ctx.fill_rect(screen_x, y + 15.0, obs.width, 10.0);
-                    ctx.fill_rect(screen_x, y + 8.0, 10.0, 12.0);
-                    ctx.fill_rect(screen_x + obs.width - 10.0, y + 4.0, 10.0, 16.0);
+                    rect(12.0, 0.0, 16.0, obs.height);
+                    rect(0.0, 15.0, obs.width, 10.0);
+                    rect(0.0, 8.0, 10.0, 12.0);
+                    rect(obs.width - 10.0, 4.0, 10.0, 16.0);
                 }
             }
         }
@@ -677,7 +696,8 @@ impl<I> Renderer<I> {
         };
 
         if let Some(img) = sprite_img {
-            let sprite_w = RUNNER_HEIGHT * (80.0 / 110.0);
+            let (width, height) = ctx.image_size(img).expect("sprite is loaded");
+            let sprite_w = RUNNER_HEIGHT * width / height;
             let sprite_x = p.x - (sprite_w - RUNNER_WIDTH) / 2.0;
             let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
                 img,
@@ -751,7 +771,8 @@ impl<I> Renderer<I> {
         };
 
         if let Some(img) = sprite_img {
-            let sprite_w = RUNNER_HEIGHT * (80.0 / 110.0);
+            let (width, height) = ctx.image_size(img).expect("sprite is loaded");
+            let sprite_w = RUNNER_HEIGHT * width / height;
             let sprite_x = host_x - (sprite_w - RUNNER_WIDTH) / 2.0;
             let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
                 img,

@@ -5,7 +5,9 @@ use std::cell::RefCell;
 use juokseva_johtaja_game::canvas::{Canvas, CanvasError};
 use juokseva_johtaja_game::game::{Game, GameState, QuizFeedback};
 use juokseva_johtaja_game::level::{HostEventData, Level, ObstacleData, PickupData};
-use juokseva_johtaja_game::render::{ImageAssets, Renderer};
+use juokseva_johtaja_game::render::{
+    ImageAssets, Renderer, PARALLAX_HILLS_SPEED, PARALLAX_SKY_SPEED, PARALLAX_TREES_SPEED,
+};
 
 const WIDTH: f64 = 960.0;
 const HEIGHT: f64 = 540.0;
@@ -18,6 +20,7 @@ struct FakeImage(Option<(f64, f64)>);
 struct RecordingCanvas {
     calls: RefCell<Vec<String>>,
     texts: RefCell<Vec<String>>,
+    images: RefCell<Vec<(bool, f64, f64, f64, f64)>>,
 }
 
 impl RecordingCanvas {
@@ -100,12 +103,25 @@ impl Canvas for RecordingCanvas {
     fn draw_image_with_html_image_element_and_dw_and_dh(
         &self,
         _: &FakeImage,
-        _: f64,
-        _: f64,
-        _: f64,
-        _: f64,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
     ) -> Result<(), CanvasError> {
         self.record("draw_image");
+        self.images.borrow_mut().push((false, x, y, w, h));
+        Ok(())
+    }
+    fn draw_mirrored_image(
+        &self,
+        _: &FakeImage,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    ) -> Result<(), CanvasError> {
+        self.record("draw_image");
+        self.images.borrow_mut().push((true, x, y, w, h));
         Ok(())
     }
 }
@@ -150,6 +166,7 @@ fn busy_level() -> Level {
             kind: kind.to_string(),
             width: 40.0,
             height: 50.0,
+            scale: 1.0,
             image: None,
         })
         .collect();
@@ -291,4 +308,77 @@ fn skips_zero_sized_background_tiles() {
     assets.bg_layer1 = Some(FakeImage(Some((0.0, 0.0))));
     let renderer = Renderer::with_assets(WIDTH, HEIGHT, assets);
     draw(&renderer, &Game::new(busy_level()));
+}
+
+#[test]
+fn parallax_tiles_cover_the_viewport_and_keep_orientation_across_wraps() {
+    let image = || Some(FakeImage(Some((960.0, 540.0))));
+    let renderer = Renderer::with_assets(
+        WIDTH,
+        HEIGHT,
+        ImageAssets {
+            bg_layer1: image(),
+            bg_layer2: image(),
+            bg_layer3: image(),
+            ..ImageAssets::default()
+        },
+    );
+    let mut game = Game::new(busy_level());
+    // Sample both sides of each layer's tile and reflection-period boundaries, in both directions.
+    for speed in [
+        PARALLAX_SKY_SPEED,
+        PARALLAX_HILLS_SPEED,
+        PARALLAX_TREES_SPEED,
+    ] {
+        for boundary in [-1920.0, -960.0, 0.0, 960.0, 1920.0] {
+            for delta in [-0.01, 0.01] {
+                game.distance = (boundary + delta) / speed;
+                let canvas = draw(&renderer, &game);
+                let images = canvas.images.borrow();
+                let mut index = 0;
+                for layer_speed in [
+                    PARALLAX_SKY_SPEED,
+                    PARALLAX_HILLS_SPEED,
+                    PARALLAX_TREES_SPEED,
+                ] {
+                    let offset = game.distance * layer_speed;
+                    let first = images[index];
+                    assert!(first.1 <= 0.0 && first.1 > -WIDTH);
+                    assert_eq!(first.0, offset.rem_euclid(WIDTH * 2.0) >= WIDTH);
+                    let mut right = first.1 + first.3;
+                    index += 1;
+                    while right < WIDTH {
+                        let tile = images[index];
+                        assert!((tile.1 - right).abs() < 0.000001, "no gaps between tiles");
+                        assert_ne!(tile.0, images[index - 1].0);
+                        right += tile.3;
+                        index += 1;
+                    }
+                    assert!(right >= WIDTH);
+                }
+                assert_eq!(index, images.len());
+            }
+        }
+    }
+}
+
+#[test]
+fn obstacle_artwork_uses_plan_position_and_scaled_dimensions_even_at_left_edge() {
+    let renderer = Renderer::with_assets(
+        WIDTH,
+        HEIGHT,
+        ImageAssets {
+            obstacle_hurdle: Some(FakeImage(Some((48.0, 54.0)))),
+            ..ImageAssets::default()
+        },
+    );
+    let mut level = busy_level();
+    level.obstacles.truncate(1);
+    level.obstacles[0].scale = 4.0;
+    let mut game = Game::new(level);
+    game.distance = 400.0;
+    let canvas = draw(&renderer, &game);
+    let images = canvas.images.borrow();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0], (false, -130.0, 220.0, 160.0, 200.0));
 }

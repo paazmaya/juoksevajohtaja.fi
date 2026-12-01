@@ -12,13 +12,13 @@
     "name": "Haastateltava Johtaja",
     "title": "Esihenkilö & Ohjelmistojohtaja",
     "speed": 100.0,
-    "sprite": "Adventurer"
+    "sprite": "Player"
   },
   "host": {
     "name": "Jukka Paasonen",
     "title": "Juokseva Johtaja",
     "speed": 98.0,
-    "sprite": "Player"
+    "sprite": "Adventurer"
   },
   "checkpoints": [
     {
@@ -80,20 +80,20 @@
     }
   ],
   "obstacles": [
-    { "distance": 650, "kind": "hurdle", "width": 35, "height": 42 },
-    { "distance": 1400, "kind": "cactus", "width": 35, "height": 45 },
-    { "distance": 2200, "kind": "meeting", "width": 40, "height": 42 },
-    { "distance": 3600, "kind": "hurdle", "width": 35, "height": 42 },
-    { "distance": 4400, "kind": "meeting", "width": 40, "height": 42 },
-    { "distance": 5200, "kind": "cactus", "width": 35, "height": 45 },
-    { "distance": 5900, "kind": "hurdle", "width": 35, "height": 42 },
-    { "distance": 7100, "kind": "meeting", "width": 40, "height": 42 },
-    { "distance": 7900, "kind": "cactus", "width": 35, "height": 45 },
-    { "distance": 8700, "kind": "hurdle", "width": 35, "height": 42 },
-    { "distance": 9300, "kind": "meeting", "width": 40, "height": 42 },
-    { "distance": 10300, "kind": "hurdle", "width": 35, "height": 42 },
-    { "distance": 11000, "kind": "cactus", "width": 35, "height": 45 },
-    { "distance": 11600, "kind": "meeting", "width": 40, "height": 42 }
+    { "position": 650, "name": "hurdle", "width": 35, "height": 42 },
+    { "position": 1400, "name": "cactus", "width": 35, "height": 45 },
+    { "position": 2200, "name": "meeting", "width": 40, "height": 42 },
+    { "position": 3600, "name": "hurdle", "width": 35, "height": 42 },
+    { "position": 4400, "name": "meeting", "width": 40, "height": 42 },
+    { "position": 5200, "name": "cactus", "width": 35, "height": 45 },
+    { "position": 5900, "name": "hurdle", "width": 35, "height": 42 },
+    { "position": 7100, "name": "meeting", "width": 40, "height": 42 },
+    { "position": 7900, "name": "cactus", "width": 35, "height": 45 },
+    { "position": 8700, "name": "hurdle", "width": 35, "height": 42 },
+    { "position": 9300, "name": "meeting", "width": 40, "height": 42 },
+    { "position": 10300, "name": "hurdle", "width": 35, "height": 42 },
+    { "position": 11000, "name": "cactus", "width": 35, "height": 45 },
+    { "position": 11600, "name": "meeting", "width": 40, "height": 42 }
   ],
   "pickups": [
     { "distance": 200, "kind": "coffee", "value": 30 },
