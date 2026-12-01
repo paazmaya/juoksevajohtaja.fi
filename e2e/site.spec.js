@@ -2,6 +2,8 @@ const { test, expect } = require("@playwright/test");
 
 const EPISODE_PATH = "/jaksot/undisclosed";
 const EPISODE_TITLE = "Undisclosed | Juokseva Johtaja";
+const SECOND_EPISODE_PATH = "/jaksot/yhteinen-suunta";
+const SECOND_EPISODE_TITLE = "Yhteinen suunta (testijakso)";
 
 /** Silent 8-bit mono WAV, long enough to seek to the highlights. */
 function silentWav(seconds = 1200, sampleRate = 4000) {
@@ -88,9 +90,29 @@ test.describe("Pre-rendered pages (search engines, social previews, no JavaScrip
 
   test("home page lists episodes and shows the running-host loader", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator(".episode-card")).not.toHaveCount(0);
+    await expect(page.locator(".episode-card")).toHaveCount(2);
+    await expect(page.locator(".episode-card__link").first()).toHaveAttribute(
+      "href",
+      SECOND_EPISODE_PATH,
+    );
     await expect(page.locator("#boot-loader .runner")).toBeVisible();
     await expect(page.locator("#boot-loader")).toContainText("Ladataan");
+  });
+
+  test("test episode has its own pre-rendered page, artwork and feed entry", async ({ page }) => {
+    expect((await page.goto(SECOND_EPISODE_PATH)).status()).toBe(200);
+    await expect(page.locator("h1")).toHaveText(SECOND_EPISODE_TITLE);
+    await expect(page.locator(".episode-page__image")).toHaveAttribute(
+      "src",
+      "/images/episodes/episode-2.svg",
+    );
+    await expect(page.locator(".episode-page__summary")).toContainText("kuvitteellinen testijakso");
+    await expect(page.locator(".guest-card")).toContainText("Testivieras");
+    await expect(page.locator(".highlight-list__item")).toHaveCount(3);
+    const cover = await page.request.get("/images/episodes/episode-2.svg");
+    expect(cover.ok()).toBeTruthy();
+    expect(await (await page.request.get("/feed.xml")).text()).toContain(SECOND_EPISODE_TITLE);
+    expect(await (await page.request.get("/sitemap.xml")).text()).toContain(SECOND_EPISODE_PATH);
   });
 
   test("unknown paths get the pre-rendered 404 page", async ({ page }) => {
@@ -136,9 +158,25 @@ test.describe("Single-page application", () => {
     await page.evaluate(() => {
       window.__sameDocument = true;
     });
-    await page.locator(".episode-card__link").first().click();
+    await page.locator(`.episode-card__link[href="${EPISODE_PATH}"]`).click();
     await expect(page).toHaveURL(new RegExp(`${EPISODE_PATH}$`));
     await expect(page).toHaveTitle(EPISODE_TITLE);
+    expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
+  });
+
+  test("navigates between both episodes without a full page reload", async ({ page }) => {
+    await page.goto("/");
+    await ready(page);
+    await page.evaluate(() => {
+      window.__sameDocument = true;
+    });
+    await expect(page.locator(".episode-card")).toHaveCount(2);
+    await page.locator(".episode-card__link").first().click();
+    await expect(page).toHaveURL(new RegExp(`${SECOND_EPISODE_PATH}$`));
+    await expect(page.locator("h1")).toHaveText(SECOND_EPISODE_TITLE);
+    await page.locator(".site-header__brand").click();
+    await page.locator(`.episode-card__link[href="${EPISODE_PATH}"]`).click();
+    await expect(page.locator("h1")).toHaveText("Undisclosed");
     expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
   });
 
@@ -220,5 +258,10 @@ test.describe("Single-page application", () => {
     await expect(game.locator("#btn-back-link")).toBeHidden();
     await expect(game.locator("#game-loader")).toHaveCount(0);
     await expect(page.locator(".game-page .runner-loader")).toHaveCount(0);
+    await game.locator("#btn-instructions").click();
+    await game.getByRole("link", { name: "Jakso 2:" }).click();
+    await expect(game.locator("#game-loader")).toHaveCount(0);
+    await expect(game.locator("#game-state-label")).toHaveText("START");
+    await expect.poll(() => game.locator("title").textContent()).toContain(SECOND_EPISODE_TITLE);
   });
 });

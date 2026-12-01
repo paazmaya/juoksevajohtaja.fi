@@ -19,14 +19,18 @@ use wasm_bindgen::JsCast;
 #[cfg(target_arch = "wasm32")]
 use crate::audio::SoundManager;
 #[cfg(target_arch = "wasm32")]
-use crate::game::{AudioCue, Game, GameState};
+use crate::game::{AudioCue, Game, GameState, DEFAULT_PLAYER_START_X};
 #[cfg(target_arch = "wasm32")]
 use crate::level::Level;
 #[cfg(target_arch = "wasm32")]
-use crate::render::{
-    Renderer, QUIZ_CHOICE_A_Y, QUIZ_CHOICE_BOX_HEIGHT, QUIZ_CHOICE_BOX_WIDTH, QUIZ_CHOICE_BOX_X,
-    QUIZ_CHOICE_B_Y, QUIZ_CLICK_TOLERANCE,
-};
+use crate::render::Renderer;
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(module = "/src/motion.js")]
+extern "C" {
+    #[wasm_bindgen(catch, js_name = bindMotionControls)]
+    fn bind_motion_controls(on_input: &js_sys::Function) -> Result<(), JsValue>;
+}
 
 /// Milliseconds in one second for performance timestamp conversions.
 pub const MILLISECONDS_PER_SECOND: f64 = 1000.0;
@@ -57,21 +61,38 @@ pub fn start_game() -> Result<(), JsValue> {
     let width = canvas.width() as f64;
     let height = canvas.height() as f64;
 
-    let default_level = Level::default_episode_1();
-    default_level
-        .validate()
-        .map_err(|error| JsValue::from_str(&error))?;
-    let renderer = Renderer::new(width, height, Some(&default_level));
-    let game = Rc::new(RefCell::new(Game::new(default_level)));
+    let params = web_sys::UrlSearchParams::new_with_str(&window.location().search()?)?;
+    let level_id = params
+        .get("level")
+        .unwrap_or_else(|| "1-1-undisclosed".into());
+    let level = Level::for_episode(&level_id).map_err(|error| {
+        if let Some(loader) = document.get_element_by_id("game-loader") {
+            loader.set_text_content(Some(&format!("Pelin lataus epäonnistui: {error}")));
+        }
+        JsValue::from_str(&error)
+    })?;
+    document.set_title(&format!("{} | Juokseva Johtaja", level.title));
+    let renderer = Renderer::new(width, height, Some(&level));
+    let game = Rc::new(RefCell::new(Game::new(level)));
     let sound = Rc::new(RefCell::new(SoundManager::new()));
 
+    let motion_game = game.clone();
+    let motion_input = Closure::<dyn FnMut(i32, bool)>::new(move |direction, jump| {
+        let mut game = motion_game.borrow_mut();
+        if direction != 0 || jump {
+            game.start();
+        }
+        game.set_input(direction > 0, direction < 0, jump);
+    });
+    bind_motion_controls(motion_input.as_ref().unchecked_ref())?;
+    motion_input.forget();
+
     // Synchronize DOM UI overlay elements if present (for Playwright testing and accessibility)
-    fn update_dom_status(doc: &web_sys::Document, g: &Game) {
+    fn update_dom_status(doc: &web_sys::Document, g: &Game, width: f64) {
         if let Some(el) = doc.get_element_by_id("game-state-label") {
             let label = match &g.state {
                 GameState::Start => "START",
                 GameState::Running => "RUNNING",
-                GameState::Quiz { .. } => "QUIZ",
                 GameState::Victory { .. } => "VICTORY",
                 GameState::GameOver { .. } => "GAMEOVER",
             };
@@ -84,43 +105,49 @@ pub fn start_game() -> Result<(), JsValue> {
             el.set_text_content(Some(&format!("{:.0}", g.distance)));
         }
         if let Some(layer) = doc.get_element_by_id("quiz-interactive-layer") {
-            match &g.state {
-                GameState::Quiz {
-                    checkpoint_index,
-                    feedback,
-                } => {
+            if g.state == GameState::Running && !g.open_questions.is_empty() {
+                let _ = layer.class_list().remove_1("hidden");
+            } else {
+                let _ = layer.class_list().add_1("hidden");
+            }
+        }
+        for (index, checkpoint) in g.level.checkpoints.iter().enumerate() {
+            let question = g
+                .open_questions
+                .iter()
+                .find(|q| q.checkpoint_index == index);
+            if let Some(layer) = doc.get_element_by_id(&format!("quiz-{index}")) {
+                if question.is_some() {
                     let _ = layer.class_list().remove_1("hidden");
-                    if let Some(cp) = g.level.checkpoints.get(*checkpoint_index) {
-                        if let Some(q_el) = doc.get_element_by_id("quiz-question-text") {
-                            q_el.set_text_content(Some(&cp.question));
-                        }
-                        if let Some(btn_a) = doc.get_element_by_id("btn-choice-a") {
-                            if let Some(opt_a) = cp.options.first() {
-                                btn_a.set_text_content(Some(&format!("[1] {}", opt_a.text)));
-                            }
-                        }
-                        if let Some(btn_b) = doc.get_element_by_id("btn-choice-b") {
-                            if let Some(opt_b) = cp.options.get(1) {
-                                btn_b.set_text_content(Some(&format!("[2] {}", opt_b.text)));
-                            }
-                        }
-                    }
-                    if let Some(fb_el) = doc.get_element_by_id("quiz-feedback-box") {
-                        if let Some(fb) = feedback {
-                            let _ = fb_el.class_list().remove_1("hidden");
-                            let msg = if fb.is_correct {
-                                format!("Oikein! {}", fb.explanation)
-                            } else {
-                                format!("Väärin! {}", fb.explanation)
-                            };
-                            fb_el.set_text_content(Some(&msg));
-                        } else {
-                            let _ = fb_el.class_list().add_1("hidden");
-                        }
-                    }
-                }
-                _ => {
+                    let offset =
+                        checkpoint.distance - g.distance + g.player.x - DEFAULT_PLAYER_START_X;
+                    let _ = layer.set_attribute(
+                        "style",
+                        &format!("transform: translateX({}%);", offset / width * 100.0),
+                    );
+                } else {
                     let _ = layer.class_list().add_1("hidden");
+                }
+            }
+            if let Some(feedback_el) = doc.get_element_by_id(&format!("quiz-feedback-{index}")) {
+                let text = question.and_then(|q| q.feedback.as_ref()).map(|feedback| {
+                    let prefix = if feedback.is_correct {
+                        "Oikein!"
+                    } else {
+                        "Väärin!"
+                    };
+                    format!("{prefix} {}", feedback.explanation)
+                });
+                feedback_el.set_text_content(text.as_deref());
+            }
+            for choice in ["a", "b"] {
+                if let Some(button) = doc.get_element_by_id(&format!("btn-choice-{index}-{choice}"))
+                {
+                    if question.is_some_and(|q| q.feedback.is_some()) {
+                        let _ = button.set_attribute("disabled", "");
+                    } else {
+                        let _ = button.remove_attribute("disabled");
+                    }
                 }
             }
         }
@@ -156,13 +183,13 @@ pub fn start_game() -> Result<(), JsValue> {
                         event.prevent_default();
                     }
                     "1" => {
-                        if let GameState::Quiz { .. } = &g.state {
-                            g.answer_quiz("A");
+                        if let Some(index) = g.nearby_question() {
+                            g.answer_quiz(index, "A");
                         }
                     }
                     "2" => {
-                        if let GameState::Quiz { .. } = &g.state {
-                            g.answer_quiz("B");
+                        if let Some(index) = g.nearby_question() {
+                            g.answer_quiz(index, "B");
                         }
                     }
                     "r" | "R" => {
@@ -182,7 +209,7 @@ pub fn start_game() -> Result<(), JsValue> {
                     }
                     _ => {}
                 }
-                update_dom_status(&doc_clone, &g);
+                update_dom_status(&doc_clone, &g, width);
             },
         );
         window.add_event_listener_with_callback(
@@ -234,34 +261,12 @@ pub fn start_game() -> Result<(), JsValue> {
     {
         let game_clone = game.clone();
         let doc_clone = document.clone();
-        let canvas_ref = canvas.clone();
         let click_closure =
-            Closure::<dyn FnMut(web_sys::MouseEvent)>::new(move |event: web_sys::MouseEvent| {
+            Closure::<dyn FnMut(web_sys::MouseEvent)>::new(move |_event: web_sys::MouseEvent| {
                 let mut g = game_clone.borrow_mut();
-                let rect = canvas_ref.get_bounding_client_rect();
-                let scale_x = canvas_ref.width() as f64 / rect.width();
-                let scale_y = canvas_ref.height() as f64 / rect.height();
-                let click_x = (event.client_x() as f64 - rect.left()) * scale_x;
-                let click_y = (event.client_y() as f64 - rect.top()) * scale_y;
 
                 if g.state == GameState::Start {
                     g.start();
-                } else if matches!(g.state, GameState::Quiz { .. }) {
-                    // Check if clicked choice A or B on canvas
-                    let choice_left = QUIZ_CHOICE_BOX_X - QUIZ_CLICK_TOLERANCE * 2.0;
-                    let choice_right = QUIZ_CHOICE_BOX_X + QUIZ_CHOICE_BOX_WIDTH;
-                    let a_top = QUIZ_CHOICE_A_Y - QUIZ_CLICK_TOLERANCE;
-                    let a_bottom = QUIZ_CHOICE_A_Y + QUIZ_CHOICE_BOX_HEIGHT + QUIZ_CLICK_TOLERANCE;
-                    let b_top = QUIZ_CHOICE_B_Y - QUIZ_CLICK_TOLERANCE;
-                    let b_bottom = QUIZ_CHOICE_B_Y + QUIZ_CHOICE_BOX_HEIGHT + QUIZ_CLICK_TOLERANCE;
-
-                    if click_x >= choice_left && click_x <= choice_right {
-                        if click_y >= a_top && click_y <= a_bottom {
-                            g.answer_quiz("A");
-                        } else if click_y >= b_top && click_y <= b_bottom {
-                            g.answer_quiz("B");
-                        }
-                    }
                 } else if g.state == GameState::Running {
                     g.jump();
                 } else if matches!(
@@ -272,7 +277,7 @@ pub fn start_game() -> Result<(), JsValue> {
                     *g = Game::new(level);
                     g.start();
                 }
-                update_dom_status(&doc_clone, &g);
+                update_dom_status(&doc_clone, &g, width);
             });
         canvas.add_event_listener_with_callback("click", click_closure.as_ref().unchecked_ref())?;
         click_closure.forget();
@@ -282,110 +287,43 @@ pub fn start_game() -> Result<(), JsValue> {
     {
         let game_clone = game.clone();
         let doc_clone = document.clone();
-        if let Some(btn_a) = document.get_element_by_id("btn-choice-a") {
-            let g = game_clone.clone();
-            let d = doc_clone.clone();
-            let cb = Closure::<dyn FnMut()>::new(move || {
-                let mut gm = g.borrow_mut();
-                gm.answer_quiz("A");
-                update_dom_status(&d, &gm);
-            });
-            btn_a.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
-            cb.forget();
-        }
-
-        if let Some(btn_b) = document.get_element_by_id("btn-choice-b") {
-            let g = game_clone.clone();
-            let d = doc_clone.clone();
-            let cb = Closure::<dyn FnMut()>::new(move || {
-                let mut gm = g.borrow_mut();
-                gm.answer_quiz("B");
-                update_dom_status(&d, &gm);
-            });
-            btn_b.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
-            cb.forget();
-        }
-
-        if let Some(btn_jump) = document.get_element_by_id("btn-jump-touch") {
-            let g = game_clone.clone();
-            let d = doc_clone.clone();
-            let cb = Closure::<dyn FnMut()>::new(move || {
-                let mut gm = g.borrow_mut();
-                if gm.state == GameState::Start {
-                    gm.start();
-                } else if gm.state == GameState::Running {
-                    gm.jump();
-                }
-                update_dom_status(&d, &gm);
-            });
-            btn_jump.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
-            cb.forget();
-        }
-
-        // On-screen touch left button
-        if let Some(btn_left) = document.get_element_by_id("btn-touch-left") {
-            let g = game_clone.clone();
-            let cb_down = Closure::<dyn FnMut()>::new({
-                let g = g.clone();
-                move || {
-                    g.borrow_mut().input.left = true;
-                }
-            });
-            let cb_up = Closure::<dyn FnMut()>::new({
-                let g = g.clone();
-                move || {
-                    g.borrow_mut().input.left = false;
-                }
-            });
-            btn_left.add_event_listener_with_callback(
-                "pointerdown",
-                cb_down.as_ref().unchecked_ref(),
-            )?;
-            btn_left
-                .add_event_listener_with_callback("pointerup", cb_up.as_ref().unchecked_ref())?;
-            btn_left.add_event_listener_with_callback(
-                "pointercancel",
-                cb_up.as_ref().unchecked_ref(),
-            )?;
-            btn_left
-                .add_event_listener_with_callback("pointerleave", cb_up.as_ref().unchecked_ref())?;
-            cb_down.forget();
-            cb_up.forget();
-        }
-
-        // On-screen touch right button
-        if let Some(btn_right) = document.get_element_by_id("btn-touch-right") {
-            let g = game_clone.clone();
-            let cb_down = Closure::<dyn FnMut()>::new({
-                let g = g.clone();
-                move || {
+        let quiz_layer = document
+            .get_element_by_id("quiz-interactive-layer")
+            .expect("quiz layer exists");
+        for (index, checkpoint) in game.borrow().level.checkpoints.iter().enumerate() {
+            let layer = document.create_element("div")?;
+            layer.set_id(&format!("quiz-{index}"));
+            layer.set_class_name("quiz-checkpoint hidden");
+            layer.set_attribute("role", "group")?;
+            layer.set_attribute("aria-labelledby", &format!("quiz-question-{index}"))?;
+            let question = document.create_element("div")?;
+            question.set_id(&format!("quiz-question-{index}"));
+            question.set_class_name("sr-only");
+            question.set_text_content(Some(&checkpoint.question));
+            layer.append_child(&question)?;
+            for (choice, option) in ["a", "b"].iter().zip(&checkpoint.options) {
+                let button = document.create_element("button")?;
+                button.set_id(&format!("btn-choice-{index}-{choice}"));
+                button.set_class_name(&format!("in-game-choice-btn choice-{choice}"));
+                button.set_text_content(Some(&option.text));
+                let g = game_clone.clone();
+                let d = doc_clone.clone();
+                let option_id = option.id.clone();
+                let cb = Closure::<dyn FnMut()>::new(move || {
                     let mut gm = g.borrow_mut();
-                    if gm.state == GameState::Start {
-                        gm.start();
-                    }
-                    gm.input.right = true;
-                }
-            });
-            let cb_up = Closure::<dyn FnMut()>::new({
-                let g = g.clone();
-                move || {
-                    g.borrow_mut().input.right = false;
-                }
-            });
-            btn_right.add_event_listener_with_callback(
-                "pointerdown",
-                cb_down.as_ref().unchecked_ref(),
-            )?;
-            btn_right
-                .add_event_listener_with_callback("pointerup", cb_up.as_ref().unchecked_ref())?;
-            btn_right.add_event_listener_with_callback(
-                "pointercancel",
-                cb_up.as_ref().unchecked_ref(),
-            )?;
-            btn_right
-                .add_event_listener_with_callback("pointerleave", cb_up.as_ref().unchecked_ref())?;
-            cb_down.forget();
-            cb_up.forget();
+                    gm.answer_quiz(index, &option_id);
+                    update_dom_status(&d, &gm, width);
+                });
+                button.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref())?;
+                cb.forget();
+                layer.append_child(&button)?;
+            }
+            let feedback = document.create_element("div")?;
+            feedback.set_id(&format!("quiz-feedback-{index}"));
+            feedback.set_class_name("sr-only");
+            feedback.set_attribute("aria-live", "polite")?;
+            layer.append_child(&feedback)?;
+            quiz_layer.append_child(&layer)?;
         }
 
         // About / Instructions modal toggle
@@ -474,7 +412,7 @@ pub fn start_game() -> Result<(), JsValue> {
             }
 
             renderer.render(&ctx, &gm);
-            update_dom_status(&doc_loop, &gm);
+            update_dom_status(&doc_loop, &gm, width);
         }
 
         // Request next frame

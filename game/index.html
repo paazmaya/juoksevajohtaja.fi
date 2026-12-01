@@ -174,6 +174,16 @@
         display: none !important;
       }
 
+      .quiz-checkpoint {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .quiz-checkpoint.hidden {
+        display: none;
+      }
+
       .sr-only {
         position: absolute;
         width: 1px;
@@ -187,6 +197,7 @@
       }
 
       .in-game-choice-btn {
+        color: transparent;
         pointer-events: auto;
         position: absolute;
         left: 31.25%; /* choice_x 300 / 960 */
@@ -211,56 +222,21 @@
         top: 55.5%; /* choice_b_y 300 / 540 */
       }
 
-      /* Mobile touch controls */
-      #touch-controls {
+      #motion-controls {
         position: absolute;
-        bottom: 16px;
-        left: 16px;
+        top: 64px;
         right: 16px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        pointer-events: none;
+        max-width: min(320px, calc(100vw - 32px));
+        padding: 12px;
+        border-radius: 8px;
+        background: var(--card-bg);
+        font-size: 0.85rem;
+        line-height: 1.5;
         z-index: 25;
       }
 
-      .touch-group {
-        display: flex;
-        gap: 12px;
-        pointer-events: auto;
-      }
-
-      .touch-btn {
-        background: rgba(30, 41, 59, 0.75);
-        border: 2px solid rgba(255, 255, 255, 0.25);
-        color: #fff;
-        width: 58px;
-        height: 58px;
-        border-radius: 50%;
-        font-size: 1.25rem;
-        font-weight: bold;
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        cursor: pointer;
-        touch-action: manipulation;
-        pointer-events: auto;
-        transition:
-          transform 0.08s ease,
-          background 0.08s ease;
-      }
-
-      .touch-btn:active {
-        transform: scale(0.92);
-        background: rgba(255, 94, 87, 0.85);
-      }
-
-      .touch-btn.jump-btn {
-        width: 72px;
-        height: 72px;
-        background: rgba(255, 94, 87, 0.85);
-        border-radius: 50%;
-        font-size: 0.95rem;
+      #btn-motion-enable {
+        margin-top: 8px;
       }
 
       /* Dimmed Overlay for About / Instructions */
@@ -479,22 +455,7 @@
         <canvas id="game-canvas" width="960" height="540"></canvas>
 
         <!-- In-game non-obtrusive quiz interactive layer (aligned with speech bubbles) -->
-        <div
-          id="quiz-interactive-layer"
-          class="hidden"
-          role="dialog"
-          aria-modal="false"
-          aria-labelledby="quiz-question-text"
-        >
-          <div id="quiz-question-text" class="sr-only">Ladataan kysymystä...</div>
-          <button id="btn-choice-a" class="in-game-choice-btn choice-a" aria-label="Vaihtoehto 1">
-            [1] Vaihtoehto A
-          </button>
-          <button id="btn-choice-b" class="in-game-choice-btn choice-b" aria-label="Vaihtoehto 2">
-            [2] Vaihtoehto B
-          </button>
-          <div id="quiz-feedback-box" class="sr-only"></div>
-        </div>
+        <div id="quiz-interactive-layer" class="hidden"></div>
       </div>
 
       <!-- In-game top UI bar with back link and about button -->
@@ -513,13 +474,13 @@
         </div>
       </nav>
 
-      <!-- Touch controls for mobile / touch devices -->
-      <div id="touch-controls">
-        <div class="touch-group">
-          <button id="btn-touch-left" class="touch-btn" aria-label="Vasen">◀</button>
-          <button id="btn-touch-right" class="touch-btn" aria-label="Oikea">▶</button>
-        </div>
-        <button id="btn-jump-touch" class="touch-btn jump-btn" aria-label="Hyppää">▲ Hyppy</button>
+      <div id="motion-controls" hidden>
+        <p>
+          Kallista puhelinta oikealle tai vasemmalle juostaksesi. Nosta puhelinta napakasti
+          hypätäksesi.
+        </p>
+        <button id="btn-motion-enable" class="ui-btn">Ota liikeohjaus käyttöön</button>
+        <p id="motion-status" role="status" aria-live="polite"></p>
       </div>
 
       <!-- Dimmed Overlay for About / Instructions -->
@@ -538,6 +499,18 @@
             </button>
           </div>
           <div class="about-body">
+            <section aria-labelledby="level-selection-title">
+              <h3 id="level-selection-title">Valitse jakso</h3>
+              <p>Jakson vaihtaminen aloittaa uuden lenkin.</p>
+              <ul>
+                <li><a class="ui-btn" href="?level=1-1-undisclosed">Jakso 1: Undisclosed</a></li>
+                <li>
+                  <a class="ui-btn" href="?level=1-2-yhteinen-suunta">
+                    Jakso 2: Yhteinen suunta (testijakso)
+                  </a>
+                </li>
+              </ul>
+            </section>
             <section>
               <h3>Tietoa pelistä</h3>
               <p>
@@ -547,21 +520,25 @@
               </p>
               <p>
                 Isäntä välillä auttaa peesillä ja tarjoaa kahvikupin tuomaa lisäenergiaa, ja välillä
-                sabotoidusti heittää eteesi yllättäviä kalenterikutsuja ja tuotantohälytyksiä.
-                Kysymysrasteilla eteneminen vaatii podcast-jakson tietämystä!
+                sabotoidusti heittää eteesi yllättäviä kalenterikutsuja ja tuotantohälytyksiä. Avaa
+                kysymys hyppäämällä kysymyslaatikkoon alapuolelta. Voit jatkaa juoksemista: kysymys
+                jää laatikon kohdalle, ja voit palata vastaamaan myöhemmin. Useita kysymyksiä voi
+                olla auki yhtä aikaa. Väärän vastauksen jälkeen voit yrittää uudelleen.
               </p>
             </section>
             <section>
               <h3>Ohjaimet</h3>
               <ul>
-                <li>
-                  <strong>Nuoli oikealle [→] / [D]:</strong> Juokse eteenpäin (juoksijat liikkuvat
-                  vain näppäimillä!)
-                </li>
+                <li><strong>Nuoli oikealle [→] / [D]:</strong> Juokse eteenpäin</li>
                 <li><strong>Nuoli vasemmalle [←] / [A]:</strong> Peruuta taaksepäin</li>
                 <li><strong>Nuoli ylös [↑] / Välilyönti:</strong> Hyppää esteiden yli</li>
-                <li><strong>1 ja 2:</strong> Vastaa podcast-kysymysrasteihin</li>
+                <li><strong>1 ja 2:</strong> Vastaa lähimpään avattuun kysymykseen</li>
                 <li><strong>R:</strong> Aloita lenkki alusta</li>
+                <li>
+                  <strong>Puhelimella:</strong> Salli liikeohjaus, kallista juostaksesi ja nosta
+                  puhelinta hypätäksesi. Pidä puhelin normaalissa peliasennossa lupaa antaessasi.
+                </li>
+                <li><strong>Kosketus:</strong> Napauta pelialuetta hypätäksesi.</li>
                 <li><strong>ESC:</strong> Sulje tämä ohjeikkuna</li>
               </ul>
             </section>

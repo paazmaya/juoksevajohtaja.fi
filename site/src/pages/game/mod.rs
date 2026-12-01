@@ -31,7 +31,7 @@ pub fn GameFrame(loaded: RwSignal<bool>) -> impl IntoView {
             class="game-page__iframe"
             src=GAME_APP_PATH
             title="Juokseva Johtaja -juoksupeli"
-            allow="autoplay; fullscreen"
+            allow="autoplay; fullscreen; accelerometer; gyroscope"
             on:load=frame_loaded(loaded)
         ></iframe>
     }
@@ -55,7 +55,7 @@ pub fn GamePage() -> impl IntoView {
                     <RunnerLoader label="Peli latautuu…" variant=LoaderVariant::Overlay/>
                 </Show>
             </div>
-            <p class="game-page__help">"Ohjaus: nuolinäppäimet ja välilyönti, mobiilissa kosketuspainikkeet."</p>
+            <p class="game-page__help">"Ohjaus: nuolinäppäimet ja välilyönti. Puhelimella salli liikeohjaus: kallista juostaksesi ja nosta hypätäksesi."</p>
         </section>
     }
 }
@@ -80,7 +80,7 @@ mod tests {
             || view! { <GameFrame loaded=RwSignal::new(false)/> },
         );
         assert!(html.contains("src=\"/peli-app/\""));
-        assert!(html.contains("allow=\"autoplay; fullscreen\""));
+        assert!(html.contains("allow=\"autoplay; fullscreen; accelerometer; gyroscope\""));
     }
 
     #[test]

@@ -38,6 +38,11 @@ e2e/                       Playwright end-to-end tests
 The build fails with a clear message when a field, a section or an image is missing. The audio file is hosted
 elsewhere; its server must support HTTP range requests (all podcast hosts and CDNs do) so listeners can seek.
 
+Episode 2, **Yhteinen suunta (testijakso)**, is fictional test content with a placeholder
+audio URL, not a published recording. It exercises newest-first listings, episode navigation,
+and a short game level with varied obstacle scales. Replace its metadata and audio URL
+before treating it as a real release.
+
 ## Development
 
 Requirements: Rust with the `wasm32-unknown-unknown` target, [Trunk](https://trunk-rs.github.io/trunk/),
@@ -82,14 +87,53 @@ on its own, add a rewrite rule `/*` → `/404.html`. The game moved from `/game/
 ### Episode plans and artwork
 
 Game plans live in `game/assets/levels/`; copy `episode_template.json` for a new plan.
-The browser currently runs `episode_1_undisclosed.json`. These plans are separate from the
-podcast metadata in `episodes.yaml`.
+These plans are separate from the podcast metadata in `episodes.yaml`.
+The browser defaults to `episode_1_undisclosed.json`. Open **Ohjeet / Tietoa → Valitse jakso**
+to switch between episodes, including inside the site's embedded game. Switching resets
+the run without interrupting the site's podcast player.
+Direct game links are `/peli-app/?level=1-1-undisclosed` and
+`/peli-app/?level=1-2-yhteinen-suunta`. Register new embedded plans in
+`Level::for_episode` (`game/src/level.rs`) and add their links in `game/index.html`.
 
 The host uses the `characters/adventurer` artwork and every guest currently uses
 `characters/player`. Idle, walking, jumping and victory poses are selected during play,
 with the images' aspect ratios preserved.
 The three `background` layers scroll at different speeds with track progress. Alternating
 reflected tiles join the supplied artwork seamlessly, including when moving backwards.
+The host eases ahead of or behind the guest when episode events change their relative
+positions. Their gap also varies gradually over a 28-second movement cycle. While the
+guest stops, the impatient host smoothly moves into the center of the screen and paces
+back and forth without advancing the track or consuming the guest's stamina.
+Distance remains in the HUD, without a
+numbered distance scale along the bottom of the track.
+
+Each checkpoint's `distance` places a floating question box. Jump into it from below
+to open its question; walking past, falling onto it, or the host touching it does not
+open it. Movement, jumping, pickups, and obstacles remain active while answering.
+Questions and answer buttons stay at their box's track position and scroll with the
+world, so multiple questions can remain open and be revisited by running back.
+Click an answer or press **1 / 2** for the nearest open question within 300 track pixels.
+A correct answer closes only that question after feedback; a wrong answer costs stamina
+and lets you retry after feedback, without moving the runners.
+Both characters render in front of question text and speech bubbles.
+
+### Controls
+
+Use the arrow keys / A and D to run and Space / Up to jump. Tapping the canvas also
+starts the run or jumps. There is no bottom touch-button bar.
+
+On a phone, choose **Ota liikeohjaus käyttöön** and allow both orientation and motion
+access. HTTPS (or localhost) and a supporting browser/device are required; the embedded
+game also delegates accelerometer and gyroscope access. Hold the phone still in your
+usual playing position while enabling controls to calibrate neutral. Tilt right to
+run forward, left to go back, and return to neutral to stop. A dead zone avoids drift.
+Lift the phone briskly upward to jump; gravity compensation and a cooldown prevent
+ordinary tilt or a sustained lift from repeatedly jumping.
+
+Rotating the screen or returning from another app recalibrates neutral and stops held
+movement. Denied permissions, unsupported sensors, and missing sensor data are reported
+in the permission panel; keyboard and canvas controls remain available. Sensor tests
+use simulated readings; lift sensitivity should also be checked on physical phones.
 
 Place obstacles explicitly in the plan's `obstacles` array:
 

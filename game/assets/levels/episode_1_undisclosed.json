@@ -131,7 +131,7 @@
     {
       "distance": 3200,
       "action": "help",
-      "dialogue": "Loistava vastaus! Pidetään sama hyvä ja tasainen juoksurytmi."
+      "dialogue": "Pidetään hyvä ja tasainen juoksurytmi! Avoimiin kysymyksiin voit palata myöhemmin."
     },
     {
       "distance": 4200,
@@ -156,12 +156,12 @@
     {
       "distance": 8900,
       "action": "help",
-      "dialogue": "Viimeinen neljännes käynnistyy! Kohta päästään kolmannelle kysymysportille."
+      "dialogue": "Viimeinen neljännes käynnistyy! Kohta päästään kolmannelle kysymyslaatikolle."
     },
     {
       "distance": 10000,
       "action": "help",
-      "dialogue": "Hienoa, kaikki kysymykset ratkaistu! Nyt loppukiri kohti 12 kilometrin maalia!"
+      "dialogue": "Viimeinen kysymyslaatikko jäi taakse! Voit palata vastaamaan tai jatkaa kohti 12 kilometrin maalia."
     },
     {
       "distance": 11400,

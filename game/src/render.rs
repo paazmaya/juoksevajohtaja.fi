@@ -1,7 +1,10 @@
 //! 2D HTML5 Canvas rendering for running tracks, parallax backgrounds, runners, and HUD.
 
 use crate::canvas::Canvas;
-use crate::game::{Game, GameState};
+use crate::game::{
+    Game, GameState, OpenQuestion, DEFAULT_PLAYER_START_X, QUESTION_BOX_CLEARANCE,
+    QUESTION_BOX_SIZE,
+};
 #[cfg(target_arch = "wasm32")]
 use crate::level::Level;
 use crate::physics::{GROUND_Y, RUNNER_HEIGHT, RUNNER_WIDTH};
@@ -46,12 +49,6 @@ pub const LANE_MARKER_Y_OFFSET: f64 = 35.0;
 pub const LANE_MARKER_WIDTH: f64 = 40.0;
 /// Height of a lane dash in pixels.
 pub const LANE_MARKER_HEIGHT: f64 = 4.0;
-/// Spacing between distance labels on the track in meters/pixels.
-pub const DISTANCE_METER_SPACING: f64 = 250.0;
-/// Vertical offset of distance labels below the ground line in pixels.
-pub const DISTANCE_METER_Y_OFFSET: f64 = 65.0;
-/// Number of upcoming distance labels to draw on screen.
-pub const DISTANCE_METER_LABEL_COUNT: usize = 6;
 
 /// Height of the top in-game HUD bar in pixels.
 pub const HUD_BAR_HEIGHT: f64 = 48.0;
@@ -111,9 +108,6 @@ pub const QUIZ_CHOICE_MAX_CHARS: usize = 50;
 pub const QUIZ_FEEDBACK_BOX_Y: f64 = 380.0;
 /// Height of the quiz feedback banner in pixels.
 pub const QUIZ_FEEDBACK_BOX_HEIGHT: f64 = 48.0;
-
-/// Pointer click margin tolerance around choice speech boxes in pixels.
-pub const QUIZ_CLICK_TOLERANCE: f64 = 10.0;
 
 /// Loaded images for 3-layer parallax backgrounds, obstacles, and character animations.
 /// `I` is the canvas image type (`HtmlImageElement` in the browser).
@@ -389,7 +383,7 @@ impl<I> Renderer<I> {
         // 3. Ground & Running Track
         self.draw_track(ctx, game.distance);
 
-        // 4. Checkpoints & Gates
+        // 4. Question boxes
         self.draw_checkpoints(ctx, game);
 
         // 5. Pickups
@@ -398,24 +392,23 @@ impl<I> Renderer<I> {
         // 6. Obstacles (separate image assets)
         self.draw_obstacles(ctx, game);
 
-        // 7. Host Runner (sprite poses)
-        self.draw_host(ctx, game);
-
-        // 8. Player Runner (sprite poses)
-        self.draw_player(ctx, game);
-
-        // 9. Speech Bubbles
+        if game.state == GameState::Running {
+            for question in &game.open_questions {
+                self.draw_question(ctx, game, question);
+            }
+        }
         self.draw_dialogue(ctx, game);
+
+        // Runners are in front of the world-space question text and speech bubbles.
+        self.draw_host(ctx, game);
+        self.draw_player(ctx, game);
 
         // 10. HUD Overlay
         self.draw_hud(ctx, game);
 
-        // 11. Modal Screens (Start, Victory, Game Over, Quiz)
+        // 11. Open questions and lifecycle screens
         match &game.state {
             GameState::Start => self.draw_start_screen(ctx, game),
-            GameState::Quiz { feedback, .. } => {
-                self.draw_quiz_overlay(ctx, game, feedback.as_ref())
-            }
             GameState::Victory {
                 score,
                 time_seconds,
@@ -526,7 +519,7 @@ impl<I> Renderer<I> {
         ctx.set_fill_style_str("#44bd32");
         ctx.fill_rect(0.0, GROUND_Y, self.width, GRASS_VERGE_HEIGHT);
 
-        // Running track lane lines & distance markers
+        // Running track lane lines
         ctx.set_fill_style_str("#f5f6fa");
         let marker_spacing = LANE_MARKER_SPACING;
         let mut marker_x = -(distance % marker_spacing);
@@ -539,23 +532,6 @@ impl<I> Renderer<I> {
             );
             marker_x += marker_spacing;
         }
-
-        // Distance numbers along the pavement
-        ctx.set_fill_style_str("#718093");
-        ctx.set_font("bold 12px sans-serif");
-        let meter_spacing = DISTANCE_METER_SPACING;
-        let start_meter = (distance / meter_spacing).floor() * meter_spacing;
-        for i in 0..DISTANCE_METER_LABEL_COUNT {
-            let m = start_meter + (i as f64) * meter_spacing;
-            let screen_x = m - distance + crate::game::DEFAULT_PLAYER_START_X;
-            if screen_x >= 0.0 && screen_x <= self.width {
-                let _ = ctx.fill_text(
-                    &format!("{:.0}m", m),
-                    screen_x,
-                    GROUND_Y + DISTANCE_METER_Y_OFFSET,
-                );
-            }
-        }
     }
 
     fn draw_checkpoints<C: Canvas<Image = I>>(&self, ctx: &C, game: &Game) {
@@ -564,23 +540,18 @@ impl<I> Renderer<I> {
             if screen_x > -CHECKPOINT_CULL_PADDING
                 && screen_x < self.width + CHECKPOINT_CULL_PADDING
             {
-                // Checkpoint Arch / Gate
+                let y = GROUND_Y - QUESTION_BOX_CLEARANCE - QUESTION_BOX_SIZE;
                 ctx.set_fill_style_str("#e67e22");
-                ctx.fill_rect(screen_x - 12.0, GROUND_Y - 180.0, 14.0, 180.0);
-                ctx.fill_rect(screen_x + 90.0, GROUND_Y - 180.0, 14.0, 180.0);
-                // Arch top banner
-                ctx.fill_rect(screen_x - 16.0, GROUND_Y - 210.0, 124.0, 35.0);
-
+                ctx.fill_rect(screen_x, y, QUESTION_BOX_SIZE, QUESTION_BOX_SIZE);
+                ctx.set_stroke_style_str("#ffffff");
+                ctx.set_line_width(2.0);
+                ctx.stroke_rect(screen_x, y, QUESTION_BOX_SIZE, QUESTION_BOX_SIZE);
                 ctx.set_fill_style_str("#ffffff");
-                ctx.set_font("bold 14px sans-serif");
-                let _ = ctx.fill_text("🎙️ KYSYMYS", screen_x - 6.0, GROUND_Y - 187.0);
-
-                // Hanging sign
-                ctx.set_fill_style_str("#f39c12");
-                ctx.fill_rect(screen_x + 5.0, GROUND_Y - 165.0, 80.0, 45.0);
+                ctx.set_font("bold 32px sans-serif");
+                let _ = ctx.fill_text("?", screen_x + 15.0, y + 35.0);
                 ctx.set_fill_style_str("#2c3e50");
                 ctx.set_font("bold 11px sans-serif");
-                let _ = ctx.fill_text("JAKSO-OPPI", screen_x + 12.0, GROUND_Y - 138.0);
+                let _ = ctx.fill_text("HYPPÄÄ", screen_x, y + QUESTION_BOX_SIZE + 16.0);
             }
         }
     }
@@ -764,9 +735,7 @@ impl<I> Renderer<I> {
             GameState::Victory { .. } => is_image_ready(ctx, &self.assets.host_victory),
             _ if !h.is_grounded => is_image_ready(ctx, &self.assets.host_jump),
             _ if h.animation_frame == 1 => is_image_ready(ctx, &self.assets.host_walk2),
-            _ if h.animation_frame == 0 && (game.input.right || game.input.left) => {
-                is_image_ready(ctx, &self.assets.host_walk1)
-            }
+            _ if h.is_walking => is_image_ready(ctx, &self.assets.host_walk1),
             _ => is_image_ready(ctx, &self.assets.host_idle),
         };
 
@@ -774,13 +743,17 @@ impl<I> Renderer<I> {
             let (width, height) = ctx.image_size(img).expect("sprite is loaded");
             let sprite_w = RUNNER_HEIGHT * width / height;
             let sprite_x = host_x - (sprite_w - RUNNER_WIDTH) / 2.0;
-            let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
-                img,
-                sprite_x,
-                host_y,
-                sprite_w,
-                RUNNER_HEIGHT,
-            );
+            if h.facing_left {
+                let _ = ctx.draw_mirrored_image(img, sprite_x, host_y, sprite_w, RUNNER_HEIGHT);
+            } else {
+                let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
+                    img,
+                    sprite_x,
+                    host_y,
+                    sprite_w,
+                    RUNNER_HEIGHT,
+                );
+            }
         } else {
             let frame = h.animation_frame;
             let leg_offset = if h.is_grounded {
@@ -943,29 +916,20 @@ impl<I> Renderer<I> {
         let _ = ctx.fill_text("ALOTA LENKKI [→]", center_x - 110.0, 378.0);
     }
 
-    fn draw_quiz_overlay<C: Canvas<Image = I>>(
-        &self,
-        ctx: &C,
-        game: &Game,
-        feedback: Option<&crate::game::QuizFeedback>,
-    ) {
-        // Unobtrusive in-game speech bubbles: runners, ground, and scenery remain completely visible!
-        let cp = match game.current_checkpoint() {
-            Some(c) => c,
-            None => return,
-        };
-
-        let host_x = game.player.x + game.host.x_offset;
+    fn draw_question<C: Canvas<Image = I>>(&self, ctx: &C, game: &Game, question: &OpenQuestion) {
+        let cp = &game.level.checkpoints[question.checkpoint_index];
+        let feedback = question.feedback.as_ref();
+        let box_x = cp.distance - game.distance + game.player.x;
+        let offset_x = box_x - DEFAULT_PLAYER_START_X;
 
         // 1. Question speech bubble ABOVE the runners
-        let q_x = QUIZ_QUESTION_BOX_X;
+        let q_x = QUIZ_QUESTION_BOX_X + offset_x;
         let q_y = QUIZ_QUESTION_BOX_Y;
         let q_w = QUIZ_QUESTION_BOX_WIDTH;
         let q_h = QUIZ_QUESTION_BOX_HEIGHT;
 
         draw_rounded_rect(ctx, q_x, q_y, q_w, q_h, 12.0, "#ffffff", "#ea580c", 3.0);
-        // Tail points down to Host runner
-        let tail_target_x = (host_x + 20.0).clamp(q_x + 30.0, q_x + q_w - 30.0);
+        let tail_target_x = (box_x + QUESTION_BOX_SIZE / 2.0).clamp(q_x + 30.0, q_x + q_w - 30.0);
         draw_tail_down(
             ctx,
             tail_target_x,
@@ -1001,7 +965,7 @@ impl<I> Renderer<I> {
         }
 
         // 2. Answer choices NEXT TO the runners, stacked on top of each other
-        let choice_x = QUIZ_CHOICE_BOX_X;
+        let choice_x = QUIZ_CHOICE_BOX_X + offset_x;
         let choice_w = QUIZ_CHOICE_BOX_WIDTH;
         let choice_h = QUIZ_CHOICE_BOX_HEIGHT;
 

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600" role="img" aria-label="Juokseva Johtaja, kausi 1, jakso 2, testijakso">
+  <rect width="600" height="600" fill="#1F2937"/>
+  <circle cx="420" cy="190" r="120" fill="#2563EB"/>
+  <path d="M0 470 Q150 410 300 450 T600 430 V600 H0Z" fill="#FF6B35"/>
+  <path d="M0 520 Q170 480 320 510 T600 500 V600 H0Z" fill="#375166"/>
+  <text x="48" y="110" fill="#E5E7EB" font-family="Arial, Helvetica, sans-serif" font-size="34" font-weight="700" letter-spacing="4">KAUSI 1 · JAKSO 2</text>
+  <text x="48" y="300" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-size="54" font-weight="800">Yhteinen suunta</text>
+  <text x="48" y="350" fill="#E5E7EB" font-family="Arial, Helvetica, sans-serif" font-size="28">Testijakso</text>
+  <text x="48" y="390" fill="#E5E7EB" font-family="Arial, Helvetica, sans-serif" font-size="28">Juokseva Johtaja</text>
+</svg>

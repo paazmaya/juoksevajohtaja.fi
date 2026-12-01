@@ -1,6 +1,24 @@
 use juokseva_johtaja_game::level::{Choice, Level, ObstacleData, QuestionCheckpoint};
 
 #[test]
+fn selects_embedded_episode_plans_and_rejects_unknown_ids() {
+    assert_eq!(
+        Level::for_episode("1-1-undisclosed").unwrap(),
+        Level::default_episode_1()
+    );
+    let second = Level::for_episode("1-2-yhteinen-suunta").unwrap();
+    assert_eq!(second.podcast_url, "/jaksot/yhteinen-suunta");
+    assert!(second.track_length < Level::default_episode_1().track_length);
+    assert!(second
+        .obstacles
+        .iter()
+        .any(|obstacle| obstacle.scale != 1.0));
+    assert!(Level::for_episode("missing")
+        .unwrap_err()
+        .contains("missing"));
+}
+
+#[test]
 fn obstacle_plans_accept_positions_names_and_optional_scale() {
     let obstacle: ObstacleData =
         serde_json::from_str(r#"{"position":650,"name":"hurdle"}"#).unwrap();

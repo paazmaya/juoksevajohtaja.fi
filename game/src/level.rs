@@ -69,7 +69,7 @@ pub struct CharacterConfig {
 pub struct QuestionCheckpoint {
     /// Unique checkpoint identifier (e.g. "q1").
     pub id: String,
-    /// Distance from start in pixels where the checkpoint gate is located.
+    /// Distance from start in pixels where the jump-to-hit question box is located.
     pub distance: f64,
     /// Question text prompted to the player.
     pub question: String,
@@ -170,6 +170,20 @@ impl Level {
     pub fn default_episode_1() -> Self {
         const DEFAULT_JSON: &str = include_str!("../assets/levels/episode_1_undisclosed.json");
         Self::from_json(DEFAULT_JSON).expect("Default episode 1 JSON must be valid")
+    }
+
+    /// Loads and validates an embedded episode plan by its stable identifier.
+    pub fn for_episode(id: &str) -> Result<Self, String> {
+        let json = match id {
+            "1-1-undisclosed" => include_str!("../assets/levels/episode_1_undisclosed.json"),
+            "1-2-yhteinen-suunta" => {
+                include_str!("../assets/levels/episode_2_yhteinen_suunta.json")
+            }
+            _ => return Err(format!("Tuntematon pelitaso: {id}")),
+        };
+        let level = Self::from_json(json).map_err(|error| format!("{id}: {error}"))?;
+        level.validate()?;
+        Ok(level)
     }
 
     /// Validate level integrity:

@@ -42,3 +42,26 @@ episodes:
       - time: "15:30"
         text: Mitä hyvä esihenkilö tekee ensimmäisenä päivänä
       - text: Loppukiri ja vinkit tuleville johtajille
+
+  # Fictional test episode; replace the placeholder audio URL before a real release.
+  - season: 1
+    number: 2
+    slug: yhteinen-suunta
+    title: Yhteinen suunta (testijakso)
+    date: 2021-02-18
+    image: images/episodes/episode-2.svg
+    image_alt: Juokseva Johtaja, kausi 1, jakso 2, testijakso
+    audio_url: https://media.juoksevajohtaja.fi/kausi-1/jakso-2.mp3
+    audio_bytes: 0
+    duration_seconds: 1800
+    content: content/episode-2.md
+    guest:
+      name: Testivieras
+      role: Kuvitteellinen tiiminvetäjä
+    highlights:
+      - time: "1:30"
+        text: Testilenkin aloitus ja yhteisen tavoitteen merkitys
+      - time: "10:00"
+        text: Palautetta ajoissa ja konkreettisesti
+      - time: "24:00"
+        text: Työrauhan turvaaminen ja loppukiri

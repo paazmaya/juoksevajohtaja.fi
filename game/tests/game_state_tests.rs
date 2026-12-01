@@ -1,8 +1,10 @@
 //! State machine edge cases: input handling, quiz outcomes, backward running, stamina and progress.
 
 use juokseva_johtaja_game::audio::SoundManager;
-use juokseva_johtaja_game::game::{AudioCue, Game, GameState, QuizFeedback};
-use juokseva_johtaja_game::level::{Choice, Level, ObstacleData, QuestionCheckpoint};
+use juokseva_johtaja_game::game::{AudioCue, Game, GameState, OpenQuestion};
+use juokseva_johtaja_game::level::{
+    Choice, HostEventData, Level, ObstacleData, QuestionCheckpoint,
+};
 use juokseva_johtaja_game::physics::{GROUND_Y, RUNNER_HEIGHT};
 
 /// Episode 1 without checkpoints, obstacles, pickups or host events, for isolated physics tests.
@@ -19,6 +21,137 @@ fn running(level: Level) -> Game {
     let mut game = Game::new(level);
     game.start();
     game
+}
+
+#[test]
+fn host_eases_behind_and_ahead_instead_of_teleporting_on_events() {
+    let mut level = empty_level();
+    level.host_events = vec![
+        HostEventData {
+            distance: 0.0,
+            action: "sabotage".into(),
+            dialogue: "Taakse".into(),
+        },
+        HostEventData {
+            distance: 500.0,
+            action: "help".into(),
+            dialogue: "Eteen".into(),
+        },
+    ];
+    let mut game = running(level);
+    game.input.right = true;
+    let dt = 1.0 / 60.0;
+    let initial_offset = game.host.x_offset;
+    game.update(dt);
+    assert!(game.host.is_sabotaging);
+    assert!(game.host.x_offset < initial_offset);
+    assert!(game.host.x_offset > initial_offset - 3.0);
+    for _ in 0..239 {
+        let previous = game.host.x_offset;
+        game.update(dt);
+        assert!((game.host.x_offset - previous).abs() < 3.0);
+    }
+    assert!(game.host.x_offset < -30.0, "host gradually falls behind");
+
+    game.distance = 500.0;
+    let previous = game.host.x_offset;
+    game.update(dt);
+    assert!(game.host.is_helping);
+    assert!(game.host.x_offset > previous);
+    assert!(game.host.x_offset < previous + 3.0);
+    for _ in 0..240 {
+        let previous = game.host.x_offset;
+        game.update(dt);
+        assert!((game.host.x_offset - previous).abs() < 3.0);
+    }
+    assert!(game.host.x_offset > 60.0, "host gradually moves ahead");
+}
+
+#[test]
+fn host_gap_varies_slowly_over_long_runs() {
+    let mut game = running(empty_level());
+    game.input.right = true;
+    let mut min_gap = f64::INFINITY;
+    let mut max_gap = f64::NEG_INFINITY;
+    for frame in 0..(56 * 60) {
+        let previous = game.host.x_offset;
+        game.update(1.0 / 60.0);
+        assert!((game.host.x_offset - previous).abs() < 1.0);
+        assert!((50.0..90.0).contains(&game.host.x_offset));
+        if frame >= 28 * 60 {
+            min_gap = min_gap.min(game.host.x_offset);
+            max_gap = max_gap.max(game.host.x_offset);
+        }
+    }
+    assert!(max_gap - min_gap > 30.0, "gap should not remain fixed");
+}
+
+#[test]
+fn idle_host_paces_in_the_center_without_advancing_the_guest_or_world() {
+    let mut game = Game::new(empty_level());
+    let initial_offset = game.host.x_offset;
+    game.update(1.0);
+    assert_eq!(game.host.x_offset, initial_offset, "still on title screen");
+    game.start();
+    let stamina = game.player.stamina;
+    let pace_time = game.host.pace_time;
+    let mut directions = [false; 2];
+    let mut frames = [false; 2];
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    for frame in 0..(24 * 60) {
+        let previous = game.host.x_offset;
+        game.update(1.0 / 60.0);
+        assert!((game.host.x_offset - previous).abs() <= 140.0 / 60.0 + 1e-10);
+        directions[usize::from(game.host.facing_left)] = true;
+        frames[game.host.animation_frame] = true;
+        if frame > 12 * 60 {
+            let x = game.player.x + game.host.x_offset;
+            assert!((380.0..580.0).contains(&x), "paces near screen center");
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+        }
+    }
+    assert!(max_x - min_x > 100.0, "walks back and forth");
+    assert_eq!(directions, [true, true]);
+    assert_eq!(frames, [true, true]);
+    assert_eq!(game.distance, 0.0);
+    assert_eq!(game.player.score, 0);
+    assert_eq!(game.player.stamina, stamina);
+    assert_eq!(game.player.animation_frame, 0);
+    assert_eq!(game.host.pace_time, pace_time);
+
+    let offset = game.host.x_offset;
+    game.input.right = true;
+    game.update(1.0 / 60.0);
+    assert!(
+        (game.host.x_offset - offset).abs() < 4.0,
+        "no teleport on resuming"
+    );
+    for _ in 0..600 {
+        game.update(1.0 / 60.0);
+    }
+    assert!((50.0..90.0).contains(&game.host.x_offset));
+    assert!(game.host.pace_time > pace_time);
+}
+
+#[test]
+fn host_easing_is_consistent_across_frame_rates_and_backward_running() {
+    let mut offsets = Vec::new();
+    for fps in [30, 120] {
+        let mut game = running(empty_level());
+        game.distance = 5000.0;
+        game.input.left = true;
+        for _ in 0..(fps * 10) {
+            game.update(1.0 / f64::from(fps));
+        }
+        assert!(
+            game.host.x_offset > 80.0,
+            "gap varies while moving backwards"
+        );
+        offsets.push(game.host.x_offset);
+    }
+    assert!((offsets[0] - offsets[1]).abs() < 0.1);
 }
 
 #[test]
@@ -63,17 +196,16 @@ fn set_input_jumps_only_while_running() {
 }
 
 #[test]
-fn current_checkpoint_only_during_quiz() {
-    let mut game = Game::new(Level::default_episode_1());
-    assert!(game.current_checkpoint().is_none());
-    game.state = GameState::Quiz {
+fn keyboard_answers_target_only_nearby_open_questions() {
+    let mut game = running(Level::default_episode_1());
+    assert!(game.nearby_question().is_none());
+    game.open_questions.push(OpenQuestion {
         checkpoint_index: 0,
         feedback: None,
-    };
-    assert_eq!(
-        game.current_checkpoint().map(|c| c.id.clone()),
-        Some(game.level.checkpoints[0].id.clone())
-    );
+    });
+    assert!(game.nearby_question().is_none(), "question is too far away");
+    game.distance = game.level.checkpoints[0].distance;
+    assert_eq!(game.nearby_question(), Some(0));
 }
 
 #[test]
@@ -97,58 +229,58 @@ fn quiz_uses_default_explanations() {
         .id
         .clone();
 
-    let mut game = Game::new(level.clone());
-    game.state = GameState::Quiz {
+    let mut game = running(level.clone());
+    game.open_questions.push(OpenQuestion {
         checkpoint_index: 0,
         feedback: None,
-    };
-    assert!(game.answer_quiz(&correct_id));
-    match &game.state {
-        GameState::Quiz {
-            feedback: Some(QuizFeedback { explanation, .. }),
-            ..
-        } => assert!(explanation.starts_with("Oikein")),
-        other => panic!("unexpected state {other:?}"),
-    }
+    });
+    assert!(game.answer_quiz(0, &correct_id));
+    assert!(game.open_questions[0]
+        .feedback
+        .as_ref()
+        .unwrap()
+        .explanation
+        .starts_with("Oikein"));
 
-    let mut game = Game::new(level);
-    game.state = GameState::Quiz {
+    let mut game = running(level);
+    game.open_questions.push(OpenQuestion {
         checkpoint_index: 0,
         feedback: None,
-    };
-    assert!(!game.answer_quiz(&wrong_id));
-    match &game.state {
-        GameState::Quiz {
-            feedback: Some(QuizFeedback { explanation, .. }),
-            ..
-        } => assert!(explanation.starts_with("Väärin")),
-        other => panic!("unexpected state {other:?}"),
-    }
+    });
+    assert!(!game.answer_quiz(0, &wrong_id));
+    assert!(game.open_questions[0]
+        .feedback
+        .as_ref()
+        .unwrap()
+        .explanation
+        .starts_with("Väärin"));
 }
 
 #[test]
 fn answers_are_ignored_outside_a_valid_quiz() {
     let mut game = Game::new(Level::default_episode_1());
-    assert!(!game.answer_quiz("A"), "not in a quiz");
-    game.state = GameState::Quiz {
+    assert!(!game.answer_quiz(0, "A"), "not running");
+    game.start();
+    assert!(!game.answer_quiz(0, "A"), "box has not been hit");
+    game.open_questions.push(OpenQuestion {
         checkpoint_index: 999,
         feedback: None,
-    };
-    assert!(!game.answer_quiz("A"), "checkpoint does not exist");
+    });
+    assert!(!game.answer_quiz(999, "A"), "checkpoint does not exist");
+    game.open_questions[0].checkpoint_index = 0;
+    assert!(!game.answer_quiz(0, "missing"), "option does not exist");
+    assert!(game.open_questions[0].feedback.is_none());
 }
 
 #[test]
 fn wrong_answer_without_stamina_ends_the_game() {
-    let mut game = Game::new(Level::default_episode_1());
-    game.player.stamina = 0.0;
-    game.state = GameState::Quiz {
+    let mut game = running(Level::default_episode_1());
+    game.player.stamina = 10.0;
+    game.open_questions.push(OpenQuestion {
         checkpoint_index: 0,
-        feedback: Some(QuizFeedback {
-            is_correct: false,
-            explanation: String::new(),
-            timer: 0.1,
-        }),
-    };
+        feedback: None,
+    });
+    game.answer_quiz(0, "B");
     game.update(0.2);
     assert!(matches!(game.state, GameState::GameOver { .. }));
     assert_eq!(game.last_audio_cue, AudioCue::GameOver);

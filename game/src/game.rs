@@ -15,6 +15,24 @@ pub const MAX_STAMINA: f64 = 100.0;
 /// Default horizontal offset of the host runner relative to the player runner in pixels.
 pub const DEFAULT_HOST_OFFSET_X: f64 = 70.0;
 
+/// Maximum gradual variation in the host's gap, in pixels.
+pub const HOST_GAP_VARIATION_AMPLITUDE: f64 = 18.0;
+
+/// Duration of one gradual gap variation cycle, in seconds of movement.
+pub const HOST_GAP_VARIATION_PERIOD: f64 = 28.0;
+
+/// Exponential easing time constant for host position changes, in seconds.
+pub const HOST_POSITION_RESPONSE_SECONDS: f64 = 1.5;
+
+/// Center of the host's impatient pacing area in the 960-pixel game viewport.
+pub const HOST_IDLE_CENTER_X: f64 = 480.0;
+/// Half-width of the host's idle pacing area.
+pub const HOST_IDLE_PACE_AMPLITUDE: f64 = 90.0;
+/// Seconds per back-and-forth pacing cycle.
+pub const HOST_IDLE_PACE_PERIOD: f64 = 8.0;
+/// Maximum speed when moving into the idle pacing area.
+pub const HOST_IDLE_MAX_SPEED: f64 = 140.0;
+
 /// Initial duration for the welcome dialogue speech bubble in seconds.
 pub const INITIAL_DIALOGUE_DURATION: f64 = 3.5;
 
@@ -30,14 +48,17 @@ pub const QUIZ_HOST_DIALOGUE_DURATION: f64 = 3.0;
 /// Stamina penalty subtracted when answering a quiz incorrectly.
 pub const QUIZ_WRONG_STAMINA_PENALTY: f64 = 20.0;
 
-/// Duration in seconds that quiz answer feedback remains on screen before resuming running.
+/// Duration in seconds that answer feedback remains visible before closing or allowing a retry.
 pub const QUIZ_FEEDBACK_DURATION: f64 = 2.0;
 
-/// Distance in pixels advanced forward when resuming after a correct quiz answer.
-pub const CHECKPOINT_PASS_ADVANCE_DISTANCE: f64 = 40.0;
+/// Width and height of a jump-to-hit question box in track pixels.
+pub const QUESTION_BOX_SIZE: f64 = 48.0;
 
-/// Distance in pixels pushed backward when retrying after a wrong quiz answer.
-pub const CHECKPOINT_RETRY_BACKTRACK_DISTANCE: f64 = 60.0;
+/// Height of the bottom of a question box above the ground.
+pub const QUESTION_BOX_CLEARANCE: f64 = 120.0;
+
+/// Maximum distance to an open question when answering with keyboard shortcuts.
+pub const QUESTION_KEYBOARD_RANGE: f64 = 300.0;
 
 /// Score points accumulated per second of forward running.
 pub const RUNNING_SCORE_PER_SECOND: f64 = 10.0;
@@ -71,9 +92,6 @@ pub const HOST_HELP_STAMINA_BOOST: f64 = 10.0;
 
 /// Host runner horizontal offset when falling behind to taunt/sabotage.
 pub const HOST_SABOTAGE_OFFSET_X: f64 = -60.0;
-
-/// Distance window in pixels around a checkpoint that triggers the quiz modal.
-pub const CHECKPOINT_TRIGGER_TOLERANCE: f64 = 40.0;
 
 /// Horizontal distance offscreen to the left before items are culled.
 pub const DESPAWN_OFFSCREEN_LEFT: f64 = -100.0;
@@ -147,13 +165,6 @@ pub enum GameState {
     Start,
     /// Active running and obstacle navigation.
     Running,
-    /// Paused at a question checkpoint gate.
-    Quiz {
-        /// Index of the current checkpoint in `level.checkpoints`.
-        checkpoint_index: usize,
-        /// Active feedback banner state after choosing an answer.
-        feedback: Option<QuizFeedback>,
-    },
     /// Crossed the finish line with final score and completion time.
     Victory {
         /// Total score achieved.
@@ -175,8 +186,17 @@ pub struct QuizFeedback {
     pub is_correct: bool,
     /// Explanation text from the podcast episode.
     pub explanation: String,
-    /// Remaining time in seconds before resuming running.
+    /// Remaining time in seconds before clearing feedback.
     pub timer: f64,
+}
+
+/// A question opened by hitting its box; it stays anchored to its checkpoint.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenQuestion {
+    /// Index of the question in `level.checkpoints`.
+    pub checkpoint_index: usize,
+    /// Feedback shown after an answer, without pausing the run.
+    pub feedback: Option<QuizFeedback>,
 }
 
 /// State of the player-controlled guest runner.
@@ -211,6 +231,14 @@ pub struct Runner {
 pub struct HostCompanion {
     /// Relative horizontal offset from the player runner in pixels.
     pub x_offset: f64,
+    /// Time spent moving, used for slow variation in the gap between runners.
+    pub pace_time: f64,
+    /// Time spent pacing while the guest is stationary.
+    pub idle_time: f64,
+    /// Whether the host should use walking poses independently of the guest.
+    pub is_walking: bool,
+    /// Whether the walking sprite faces left.
+    pub facing_left: bool,
     /// Canvas Y position in pixels.
     pub y: f64,
     /// Vertical velocity in pixels / second.
@@ -248,8 +276,10 @@ pub struct Game {
     pub player: Runner,
     /// Host companion state.
     pub host: HostCompanion,
-    /// Unvisited question checkpoints along the track.
+    /// Question boxes not yet answered correctly.
     pub active_checkpoints: Vec<(usize, QuestionCheckpoint)>,
+    /// Independently open questions at their original track positions.
+    pub open_questions: Vec<OpenQuestion>,
     /// Remaining obstacles on the track.
     pub active_obstacles: Vec<ObstacleData>,
     /// Remaining collectible pickups on the track.
@@ -273,6 +303,7 @@ impl Game {
             active_obstacles: level.obstacles.clone(),
             active_pickups: level.pickups.clone(),
             active_checkpoints: active_cps,
+            open_questions: Vec::new(),
             triggered_events: Vec::new(),
             level,
             state: GameState::Start,
@@ -295,6 +326,10 @@ impl Game {
             },
             host: HostCompanion {
                 x_offset: DEFAULT_HOST_OFFSET_X,
+                pace_time: 0.0,
+                idle_time: 0.0,
+                is_walking: false,
+                facing_left: false,
                 y: GROUND_Y - RUNNER_HEIGHT,
                 vy: 0.0,
                 is_grounded: true,
@@ -334,45 +369,46 @@ impl Game {
         }
     }
 
-    /// Returns a reference to the active checkpoint if currently in a quiz state.
-    pub fn current_checkpoint(&self) -> Option<&QuestionCheckpoint> {
-        match &self.state {
-            GameState::Quiz {
-                checkpoint_index, ..
-            } => self.level.checkpoints.get(*checkpoint_index),
-            _ => None,
-        }
+    /// Nearest open, answerable question for keyboard shortcuts.
+    pub fn nearby_question(&self) -> Option<usize> {
+        self.open_questions
+            .iter()
+            .filter(|question| question.feedback.is_none())
+            .filter_map(|question| {
+                let checkpoint = self.level.checkpoints.get(question.checkpoint_index)?;
+                let distance = (checkpoint.distance - self.distance).abs();
+                (distance <= QUESTION_KEYBOARD_RANGE)
+                    .then_some((question.checkpoint_index, distance))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(index, _)| index)
     }
 
-    /// Submits an answer option ID ("A", "B", etc.) to the current quiz checkpoint.
+    /// Submits an answer option ID ("A", "B", etc.) to a specific open question.
     /// Returns `true` if the answer was correct, or `false` otherwise.
-    pub fn answer_quiz(&mut self, option_id: &str) -> bool {
-        let (cp_idx, is_correct, explanation) = match &self.state {
-            GameState::Quiz {
-                checkpoint_index,
-                feedback: None,
-            } => {
-                if let Some(cp) = self.level.checkpoints.get(*checkpoint_index) {
-                    let correct = cp
-                        .options
-                        .iter()
-                        .find(|o| o.id == option_id)
-                        .map(|o| o.is_correct)
-                        .unwrap_or(false);
-                    let expl = cp.explanation.clone().unwrap_or_else(|| {
-                        if correct {
-                            "Oikein! Kuuntelit jakson tarkasti!".to_string()
-                        } else {
-                            "Väärin! Oikea vastaus löytyy podcast-jaksosta.".to_string()
-                        }
-                    });
-                    (*checkpoint_index, correct, expl)
-                } else {
-                    return false;
-                }
-            }
-            _ => return false,
+    pub fn answer_quiz(&mut self, checkpoint_index: usize, option_id: &str) -> bool {
+        if self.state != GameState::Running {
+            return false;
+        }
+        let Some(question_index) = self.open_questions.iter().position(|question| {
+            question.checkpoint_index == checkpoint_index && question.feedback.is_none()
+        }) else {
+            return false;
         };
+        let Some(cp) = self.level.checkpoints.get(checkpoint_index) else {
+            return false;
+        };
+        let Some(choice) = cp.options.iter().find(|choice| choice.id == option_id) else {
+            return false;
+        };
+        let is_correct = choice.is_correct;
+        let explanation = cp.explanation.clone().unwrap_or_else(|| {
+            if is_correct {
+                "Oikein! Kuuntelit jakson tarkasti!".to_string()
+            } else {
+                "Väärin! Oikea vastaus löytyy podcast-jaksosta.".to_string()
+            }
+        });
 
         if is_correct {
             self.player.score += QUIZ_CORRECT_SCORE_BONUS;
@@ -381,22 +417,21 @@ impl Game {
             self.host.active_dialogue = Some("Loistavaa! Olet kuunnellut jakson!".to_string());
             self.host.dialogue_timer = QUIZ_HOST_DIALOGUE_DURATION;
             self.last_audio_cue = AudioCue::QuizCorrect;
+            self.active_checkpoints
+                .retain(|(index, _)| *index != checkpoint_index);
         } else {
             self.player.stamina = (self.player.stamina - QUIZ_WRONG_STAMINA_PENALTY).max(0.0);
             self.host.active_dialogue =
-                Some("Hups! Tämä oli väärin, ota vähän takapakkia!".to_string());
+                Some("Hups! Tämä oli väärin, kokeile uudelleen!".to_string());
             self.host.dialogue_timer = QUIZ_HOST_DIALOGUE_DURATION;
             self.last_audio_cue = AudioCue::QuizWrong;
         }
 
-        self.state = GameState::Quiz {
-            checkpoint_index: cp_idx,
-            feedback: Some(QuizFeedback {
-                is_correct,
-                explanation,
-                timer: QUIZ_FEEDBACK_DURATION,
-            }),
-        };
+        self.open_questions[question_index].feedback = Some(QuizFeedback {
+            is_correct,
+            explanation,
+            timer: QUIZ_FEEDBACK_DURATION,
+        });
 
         is_correct
     }
@@ -421,46 +456,28 @@ impl Game {
             GameState::GameOver { .. } | GameState::Victory { .. } => {
                 return;
             }
-            GameState::Quiz {
-                checkpoint_index,
-                feedback,
-            } => {
-                if let Some(fb) = feedback {
-                    fb.timer -= dt;
-                    if fb.timer <= 0.0 {
-                        let is_correct = fb.is_correct;
-                        let cp_index = *checkpoint_index;
-                        if is_correct {
-                            // Resume running past checkpoint
-                            self.distance += CHECKPOINT_PASS_ADVANCE_DISTANCE;
-                            self.state = GameState::Running;
-                        } else if self.player.stamina <= 0.0 {
-                            self.state = GameState::GameOver {
-                                reason: "Kuntosi loppui väärään vastaukseen!".to_string(),
-                            };
-                            self.last_audio_cue = AudioCue::GameOver;
-                        } else {
-                            // Retry checkpoint after resetting back slightly
-                            self.distance =
-                                (self.distance - CHECKPOINT_RETRY_BACKTRACK_DISTANCE).max(0.0);
-                            self.state = GameState::Running;
-                        }
-                        // Remove checkpoint from active list so it doesn't trigger immediately again if passed
-                        if is_correct {
-                            self.active_checkpoints.retain(|(idx, _)| *idx != cp_index);
-                        }
-                    }
-                }
-                return;
-            }
             GameState::Running => {}
         }
 
+        self.open_questions.retain_mut(|question| {
+            if let Some(feedback) = &mut question.feedback {
+                feedback.timer -= dt;
+                if feedback.timer <= 0.0 {
+                    if feedback.is_correct {
+                        return false;
+                    }
+                    question.feedback = None;
+                }
+            }
+            true
+        });
+
         self.elapsed_time += dt;
 
-        // Horizontal movement: ONLY via input arrow keys
+        // Horizontal movement follows directional input, not the host's pacing.
         let is_moving_forward = self.input.right;
         let is_moving_backward = self.input.left;
+        let previous_distance = self.distance;
 
         if is_moving_forward {
             self.distance += self.player.speed * dt;
@@ -475,14 +492,6 @@ impl Game {
                 self.player.animation_frame =
                     (self.player.animation_frame + 1) % RUN_ANIMATION_FRAME_COUNT;
             }
-
-            // Animate host running alongside
-            self.host.animation_timer += dt;
-            if self.host.animation_timer >= RUN_ANIMATION_FRAME_DURATION {
-                self.host.animation_timer = 0.0;
-                self.host.animation_frame =
-                    (self.host.animation_frame + 1) % RUN_ANIMATION_FRAME_COUNT;
-            }
         } else if is_moving_backward {
             self.distance =
                 (self.distance - self.player.speed * BACKWARD_SPEED_MULTIPLIER * dt).max(0.0);
@@ -496,23 +505,14 @@ impl Game {
                 self.player.animation_frame =
                     (self.player.animation_frame + 1) % RUN_ANIMATION_FRAME_COUNT;
             }
-
-            // Animate host
-            self.host.animation_timer += dt;
-            if self.host.animation_timer >= RUN_ANIMATION_FRAME_DURATION {
-                self.host.animation_timer = 0.0;
-                self.host.animation_frame =
-                    (self.host.animation_frame + 1) % RUN_ANIMATION_FRAME_COUNT;
-            }
         } else {
             // Idle standing
             self.player.animation_frame = 0;
             self.player.animation_timer = 0.0;
-            self.host.animation_frame = 0;
-            self.host.animation_timer = 0.0;
         }
 
         // Runner gravity & jump physics
+        let previous_y = self.player.y;
         self.player.vy += GRAVITY * dt;
         self.player.y += self.player.vy * dt;
         let ground_runner_y = GROUND_Y - RUNNER_HEIGHT;
@@ -547,30 +547,81 @@ impl Game {
                 if event.action == "help" {
                     self.host.is_helping = true;
                     self.host.is_sabotaging = false;
-                    self.host.x_offset = HOST_HELP_OFFSET_X;
                     self.player.stamina = (self.player.stamina + HOST_HELP_STAMINA_BOOST)
                         .min(self.player.max_stamina);
                 } else if event.action == "sabotage" {
                     self.host.is_helping = false;
                     self.host.is_sabotaging = true;
-                    self.host.x_offset = HOST_SABOTAGE_OFFSET_X;
                 }
             }
         }
 
-        // Check quiz checkpoints
-        for (cp_idx, cp) in &self.active_checkpoints {
-            if self.distance >= cp.distance
-                && self.distance < cp.distance + CHECKPOINT_TRIGGER_TOLERANCE
-            {
-                let found_idx = *cp_idx;
-                self.input.right = false;
-                self.input.left = false;
-                self.state = GameState::Quiz {
-                    checkpoint_index: found_idx,
-                    feedback: None,
-                };
-                return;
+        let previous_host_offset = self.host.x_offset;
+        if self.distance != previous_distance {
+            self.host.idle_time = 0.0;
+            self.host.pace_time += dt;
+            let base_offset = if self.host.is_helping {
+                HOST_HELP_OFFSET_X
+            } else if self.host.is_sabotaging {
+                HOST_SABOTAGE_OFFSET_X
+            } else {
+                DEFAULT_HOST_OFFSET_X
+            };
+            let variation = HOST_GAP_VARIATION_AMPLITUDE
+                * (std::f64::consts::TAU * self.host.pace_time / HOST_GAP_VARIATION_PERIOD).sin();
+            let blend = 1.0 - (-dt / HOST_POSITION_RESPONSE_SECONDS).exp();
+            self.host.x_offset += (base_offset + variation - self.host.x_offset) * blend;
+            self.host.facing_left = is_moving_backward && !is_moving_forward;
+        } else {
+            self.host.idle_time += dt;
+            let target = HOST_IDLE_CENTER_X - self.player.x
+                + HOST_IDLE_PACE_AMPLITUDE
+                    * (std::f64::consts::TAU * self.host.idle_time / HOST_IDLE_PACE_PERIOD).sin();
+            let blend = 1.0 - (-dt / HOST_POSITION_RESPONSE_SECONDS).exp();
+            let step = ((target - self.host.x_offset) * blend)
+                .clamp(-HOST_IDLE_MAX_SPEED * dt, HOST_IDLE_MAX_SPEED * dt);
+            self.host.x_offset += step;
+            if step.abs() > 0.001 {
+                self.host.facing_left = step < 0.0;
+            }
+        }
+        self.host.is_walking = self.distance != previous_distance
+            || (self.host.x_offset - previous_host_offset).abs() > 0.001;
+        if self.host.is_walking {
+            self.host.animation_timer += dt;
+            if self.host.animation_timer >= RUN_ANIMATION_FRAME_DURATION {
+                self.host.animation_timer = 0.0;
+                self.host.animation_frame =
+                    (self.host.animation_frame + 1) % RUN_ANIMATION_FRAME_COUNT;
+            }
+        } else {
+            self.host.animation_frame = 0;
+            self.host.animation_timer = 0.0;
+        }
+
+        let box_bottom = GROUND_Y - QUESTION_BOX_CLEARANCE;
+        if self.player.vy < 0.0 && previous_y >= box_bottom && self.player.y <= box_bottom {
+            // Test horizontal overlap at the instant the runner's head crosses the box bottom.
+            let fraction = (previous_y - box_bottom) / (previous_y - self.player.y);
+            let hit_distance = previous_distance + (self.distance - previous_distance) * fraction;
+            for (index, checkpoint) in &self.active_checkpoints {
+                let box_x = checkpoint.distance - hit_distance + self.player.x;
+                if self.player.x + RUNNER_WIDTH > box_x && self.player.x < box_x + QUESTION_BOX_SIZE
+                {
+                    self.player.y = box_bottom;
+                    self.player.vy = 0.0;
+                    if !self
+                        .open_questions
+                        .iter()
+                        .any(|question| question.checkpoint_index == *index)
+                    {
+                        self.open_questions.push(OpenQuestion {
+                            checkpoint_index: *index,
+                            feedback: None,
+                        });
+                    }
+                    break;
+                }
             }
         }
 

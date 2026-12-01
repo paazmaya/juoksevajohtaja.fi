@@ -1,0 +1,86 @@
+{
+  "id": "1-2-yhteinen-suunta",
+  "title": "Kausi 1 - Jakso 2 - Yhteinen suunta (testijakso)",
+  "podcastUrl": "/jaksot/yhteinen-suunta",
+  "trackLength": 1800,
+  "background": {
+    "layer1": "assets/backgrounds/helsinki/layer1_sky.png",
+    "layer2": "assets/backgrounds/helsinki/layer2_midground.png",
+    "layer3": "assets/backgrounds/helsinki/layer3_foreground.png"
+  },
+  "guest": {
+    "name": "Testivieras",
+    "title": "Kuvitteellinen tiiminvetäjä",
+    "speed": 140,
+    "sprite": "Player"
+  },
+  "host": {
+    "name": "Jukka Paasonen",
+    "title": "Juokseva Johtaja",
+    "speed": 138,
+    "sprite": "Adventurer"
+  },
+  "checkpoints": [
+    {
+      "id": "q1",
+      "distance": 400,
+      "question": "Miten tiimille rakennetaan yhteinen suunta?",
+      "options": [
+        { "id": "A", "text": "Sanoitetaan tavoite yhdessä", "isCorrect": true },
+        { "id": "B", "text": "Vaihdetaan tavoitetta joka päivä", "isCorrect": false }
+      ],
+      "podcastTimestamp": "01:30",
+      "explanation": "Yhdessä sanoitettu tavoite auttaa tiimiä tekemään päätöksiä samaan suuntaan."
+    },
+    {
+      "id": "q2",
+      "distance": 1000,
+      "question": "Millainen palaute auttaa oppimaan?",
+      "options": [
+        { "id": "A", "text": "Epämääräinen palaute vuoden lopussa", "isCorrect": false },
+        { "id": "B", "text": "Ajoissa annettu konkreettinen palaute", "isCorrect": true }
+      ],
+      "podcastTimestamp": "10:00",
+      "explanation": "Konkreettiseen palautteeseen on helpompi tarttua, kun tilanne on vielä tuoreessa muistissa."
+    },
+    {
+      "id": "q3",
+      "distance": 1500,
+      "question": "Miten esihenkilö voi turvata tiimin työrauhaa?",
+      "options": [
+        { "id": "A", "text": "Vähentämällä turhia keskeytyksiä", "isCorrect": true },
+        { "id": "B", "text": "Lisäämällä kokouksia jokaiseen väliin", "isCorrect": false }
+      ],
+      "podcastTimestamp": "24:00",
+      "explanation": "Keskittymistä vaativa työ tarvitsee aikaa ilman jatkuvia keskeytyksiä."
+    }
+  ],
+  "obstacles": [
+    { "position": 200, "name": "hurdle", "scale": 0.75 },
+    { "position": 700, "name": "meeting", "scale": 1.25 },
+    { "position": 1300, "name": "cactus" },
+    { "position": 1650, "name": "hurdle", "scale": 1.5 }
+  ],
+  "pickups": [
+    { "distance": 100, "kind": "coffee", "value": 20 },
+    { "distance": 550, "kind": "podcast_mic", "value": 25 },
+    { "distance": 1150, "kind": "coffee", "value": 20 }
+  ],
+  "hostEvents": [
+    {
+      "distance": 50,
+      "action": "help",
+      "dialogue": "Tervetuloa testilenkille! Tänään kokeillaan yhteistä suuntaa ja erikokoisia esteitä."
+    },
+    {
+      "distance": 600,
+      "action": "sabotage",
+      "dialogue": "Yllättävä kokouskutsu! Muista hypätä ja antaa palautetta ajoissa."
+    },
+    {
+      "distance": 1400,
+      "action": "help",
+      "dialogue": "Vielä viimeinen kysymys työrauhasta ja sitten loppukiri!"
+    }
+  ]
+}
