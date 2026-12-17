@@ -349,7 +349,8 @@ pub fn parse_catalog(
         });
     }
 
-    episodes.sort_by(|a, b| (b.date, b.season, b.number).cmp(&(a.date, a.season, a.number)));
+    episodes
+        .sort_by_key(|episode| std::cmp::Reverse((episode.date, episode.season, episode.number)));
     Ok(Catalog { podcast, episodes })
 }
 

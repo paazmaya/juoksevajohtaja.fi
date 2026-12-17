@@ -29,7 +29,7 @@
     "lint": "oxfmt --check && cargo fmt --all --check",
     "format": "oxfmt && cargo fmt --all",
     "test:cargo": "cargo test --workspace --all-targets --features juoksevajohtaja-content/parse",
-    "test:coverage": "cargo llvm-cov --workspace --all-targets --features juoksevajohtaja-content/parse --fail-under-lines 95 --ignore-filename-regex \"bevy_reference|[\\\\/]src[\\\\/]main\\.rs|[\\\\/]src[\\\\/]bin[\\\\/]|[\\\\/]src[\\\\/]web\\.rs\"",
+    "test:coverage": "cargo llvm-cov --workspace --all-targets --features juoksevajohtaja-content/parse --fail-under-lines 99 --cobertura --output-path cobertura.xml --ignore-filename-regex \"bevy_reference|[\\\\/]src[\\\\/]main\\.rs|[\\\\/]src[\\\\/]bin[\\\\/]|[\\\\/]src[\\\\/]web\\.rs\"",
     "pretest:e2e": "npm run build",
     "test:e2e": "playwright test",
     "test": "npm run test:coverage && npm run test:e2e"

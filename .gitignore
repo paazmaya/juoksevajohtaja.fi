@@ -105,3 +105,4 @@ target/
 test-results/
 playwright-report/
 .vscode/
+cobertura.xml

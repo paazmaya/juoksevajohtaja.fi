@@ -12,6 +12,7 @@ use juokseva_johtaja_game::render::{
 
 const WIDTH: f64 = 960.0;
 const HEIGHT: f64 = 540.0;
+type RecordedImage = (bool, f64, f64, f64, f64);
 
 /// Test image: `None` size means still loading.
 #[derive(Clone, Copy)]
@@ -21,7 +22,7 @@ struct FakeImage(Option<(f64, f64)>);
 struct RecordingCanvas {
     calls: RefCell<Vec<String>>,
     texts: RefCell<Vec<(String, f64, f64)>>,
-    images: RefCell<Vec<(bool, f64, f64, f64, f64)>>,
+    images: RefCell<Vec<RecordedImage>>,
 }
 
 impl RecordingCanvas {

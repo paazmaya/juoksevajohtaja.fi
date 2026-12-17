@@ -254,6 +254,7 @@ fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
     lines
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_rounded_rect<C: Canvas>(
     ctx: &C,
     x: f64,

@@ -401,5 +401,5 @@ fn sound_effects_are_safe_to_call_without_web_audio() {
     sounds.play_obstacle_hit();
     sounds.play_victory();
     sounds.play_game_over();
-    assert!(SoundManager::new().muted == false);
+    assert!(!SoundManager::new().muted);
 }
